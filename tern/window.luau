@@ -16,6 +16,7 @@ type AgentSnapshot = types.AgentSnapshot
 type CoreEvent = types.CoreEvent
 type CoreOutputs = types.CoreOutputs
 type WidgetViewProjection = types.WidgetViewProjection
+type PickRequestProjection = types.PickRequestProjection
 
 local WIDGET_ID = "sidebar"
 local RECONCILE_INTERVAL_MS = 250
@@ -31,6 +32,26 @@ end
 
 local function array_tag(t: any): any
 	return tern.json.array(t)
+end
+
+local function to_tern_pick_options(req: PickRequestProjection): PickOptions
+	local items: { PickItem } = {}
+	for _, item in req.items do
+		table.insert(items, {
+			id = item.id,
+			label = item.label,
+			detail = item.detail,
+			group = item.group,
+			icon = item.icon,
+			current = item.current,
+		})
+	end
+	return {
+		items = items,
+		placeholder = req.placeholder,
+		icon = req.icon,
+		action = req.action,
+	}
 end
 
 local function to_tern_widget_view(proj: WidgetViewProjection): WidgetView
@@ -195,37 +216,22 @@ local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
 				cx.layout:close(eff.pane_id)
 			elseif eff.kind == "move_to_new_tab" then
 				cx.layout:move_to_new_tab(eff.pane_id, eff.session_id)
-			elseif eff.kind == "open_pick" then
-				local pick_items: { PickItem } = {}
-				for _, item in eff.pick.items do
-					table.insert(pick_items, {
-						id = item.id,
-						label = item.label,
-						detail = item.detail,
-						group = item.group,
-						icon = item.icon,
-						current = item.current,
-					})
-				end
-				if #pick_items > 0 then
-					local pick_kind = eff.pick.kind
-					cx:pick({
-						items = pick_items,
-						placeholder = eff.pick.placeholder,
-						icon = eff.pick.icon,
-						action = eff.pick.action,
-					}):next(function(choice: PickItem?, _err: string?, fresh_cx: WindowCx?)
+			elseif eff.kind == "pick" then
+				local pick_kind = eff.request.kind
+				local opts = to_tern_pick_options(eff.request)
+				if #opts.items > 0 then
+					cx:pick(opts):next(function(choice: PickItem?, _err: string?, fresh_cx: WindowCx?)
 						if unloaded or fresh_cx == nil then
 							return
 						end
-						local chosen_id: string? = nil
+						local choice_id: string? = nil
 						if choice ~= nil and type(choice.id) == "string" then
-							chosen_id = choice.id
+							choice_id = choice.id
 						end
 						dispatch(fresh_cx, {
 							kind = "pick_result",
 							pick_kind = pick_kind,
-							item_id = chosen_id,
+							choice_id = choice_id,
 						})
 					end)
 				end
@@ -273,48 +279,46 @@ tern.chrome.widget(WIDGET_ID, {
 	end,
 })
 
-tern.command({
-	id = "setup_widget",
-	title = "Session Sidebar: Setup widget",
-	icon = "sidebar",
-	group = "Session Sidebar",
-	run = function(cx: WindowCx)
-		dispatch(cx, { kind = "command", id = "setup_widget" })
-	end,
-})
+local function register_command(id: string, title: string, icon: string, default_chord: string?)
+	tern.command({
+		id = id,
+		title = title,
+		icon = icon,
+		group = "Session Sidebar",
+		run = function(cx: WindowCx)
+			dispatch(cx, { kind = "command", id = id })
+		end,
+	})
+	if default_chord ~= nil then
+		tern.bind(default_chord, "plugin.session-sidebar." .. id)
+	end
+end
 
-tern.command({
-	id = "next_waiting",
-	title = "Session Sidebar: Next waiting session",
-	icon = "arrow-down",
-	group = "Session Sidebar",
-	keys = { "ctrl+alt+n" },
-	run = function(cx: WindowCx)
-		dispatch(cx, { kind = "command", id = "next_waiting" })
-	end,
-})
+register_command("setup_widget", "Session Sidebar: Setup widget", "sidebar", nil)
 
-tern.command({
-	id = "previous_waiting",
-	title = "Session Sidebar: Previous waiting session",
-	icon = "arrow-up",
-	group = "Session Sidebar",
-	keys = { "ctrl+alt+b" },
-	run = function(cx: WindowCx)
-		dispatch(cx, { kind = "command", id = "previous_waiting" })
-	end,
-})
+-- Slice 2 (DEV-1534): Five-status triage & Mark seen / Dismiss.
+register_command("next_waiting", "Session Sidebar: Next waiting session", "arrow-down", "ctrl+alt+n")
+register_command("previous_waiting", "Session Sidebar: Previous waiting session", "arrow-up", "ctrl+alt+b")
+register_command("mark_seen", "Session Sidebar: Mark seen / Dismiss", "check", "ctrl+alt+m")
 
-tern.command({
-	id = "mark_seen",
-	title = "Session Sidebar: Mark seen / Dismiss",
-	icon = "check",
-	group = "Session Sidebar",
-	keys = { "ctrl+alt+m" },
-	run = function(cx: WindowCx)
-		dispatch(cx, { kind = "command", id = "mark_seen" })
-	end,
-})
+-- Slice 3 (DEV-1535): Pinned sessions, manual ordering, collapse, unpin all, Layer 2 kill-switch, and Layer 1 picker.
+register_command("toggle_pin", "Session Sidebar: Pin / Unpin current tab", "pin", "ctrl+alt+p")
+register_command("move_pinned_up", "Session Sidebar: Move pinned up", "arrow-up", "ctrl+alt+k")
+register_command("move_pinned_down", "Session Sidebar: Move pinned down", "arrow-down", "ctrl+alt+j")
+register_command("toggle_pinned_collapsed", "Session Sidebar: Toggle Pinned collapsed", "sidebar", "ctrl+alt+c")
+register_command("unpin_all", "Session Sidebar: Unpin all", "x", "ctrl+alt+u")
+register_command("toggle_layer2", "Session Sidebar: Toggle sidebar CSS shaping", "layers", "ctrl+alt+l")
+register_command("manage_pinned", "Session Sidebar: Manage pinned tabs", "pin", nil)
+
+tern.override("move_tab_left", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "move_tab_left" })
+	return outputs.override_handled
+end)
+
+tern.override("move_tab_right", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "move_tab_right" })
+	return outputs.override_handled
+end)
 
 tern.on("window_start", function(cx: WindowCx)
 	dispatch(cx, { kind = "window_start" })
@@ -325,12 +329,12 @@ tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
 	if ev.widget ~= WIDGET_ID then
 		return false
 	end
-	local outputs = dispatch(cx, {
+	dispatch(cx, {
 		kind = "widget_action",
 		row = ev.row,
 		act = ev.act,
 	})
-	return outputs.action_handled or #outputs.effects > 0 or outputs.widget_changed or outputs.persisted_dirty
+	return true
 end)
 
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)

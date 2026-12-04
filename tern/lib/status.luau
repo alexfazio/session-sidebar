@@ -20,19 +20,9 @@ type SortMeta = model.SortMeta
 
 export type StatusTracker = {
 	apply_event: (self: StatusTracker, snapshot: Snapshot, event: CoreEvent, persisted: PersistedStateV1) -> boolean,
-	mark_tab_seen: (
-		self: StatusTracker,
-		snapshot: Snapshot,
-		tab_id: number,
-		persisted: PersistedStateV1
-	) -> (boolean, boolean, string?),
+	mark_tab_seen: (self: StatusTracker, snapshot: Snapshot, tab_id: number, persisted: PersistedStateV1) -> (boolean, boolean, string?),
 	compute_summary: (self: StatusTracker, snapshot: Snapshot, persisted: PersistedStateV1) -> (StatusSummary, boolean),
-	pick_waiting_target: (
-		self: StatusTracker,
-		summary: StatusSummary,
-		focused_tab_id: number?,
-		direction: "next" | "previous"
-	) -> DerivedTabStatus?,
+	pick_waiting_target: (self: StatusTracker, summary: StatusSummary, focused_tab_id: number?, direction: "next" | "previous") -> DerivedTabStatus?,
 }
 
 type InternalTracker = StatusTracker & {
@@ -43,6 +33,7 @@ type InternalTracker = StatusTracker & {
 	_dismissed_waiting_panes: { [number]: boolean },
 	_pane_to_tab: { [number]: number },
 	_tab_to_key: { [number]: string },
+	_tab_to_host: { [number]: number },
 	_tab_last_status: { [string]: StatusKey },
 }
 
@@ -288,8 +279,14 @@ function TrackerMeta.apply_event(
 			dirty = sync_tab_persisted_unseen(self, index, tab_id, tab_key, persisted)
 		end
 	elseif event.kind == "tab_closed" then
+		local host_id = self._tab_to_host[event.tab]
+		local host = if host_id ~= nil then index.host_by_id[host_id] else nil
+		if host ~= nil and host.state ~= "connected" then
+			return false
+		end
 		local closed_key = self._tab_to_key[event.tab]
 		self._tab_to_key[event.tab] = nil
+		self._tab_to_host[event.tab] = nil
 		for pane_id, mapped_tab in self._pane_to_tab do
 			if mapped_tab == event.tab then
 				forget_pane(self, pane_id)
@@ -413,6 +410,7 @@ function TrackerMeta.compute_summary(
 		local unseen_kind: UnseenStatus? = as_unseen(persisted.unseen_status[storage_key])
 		local session = index.session_by_id[tab.session]
 		local host_id = if session ~= nil then session.host else 0
+		self._tab_to_host[tab.id] = host_id
 		local derived: DerivedTabStatus = {
 			tab_id = tab.id,
 			session_id = tab.session,
@@ -470,12 +468,7 @@ function TrackerMeta.compute_summary(
 	}, dirty
 end
 
-function TrackerMeta.pick_waiting_target(
-	_self: InternalTracker,
-	summary: StatusSummary,
-	focused_tab_id: number?,
-	direction: "next" | "previous"
-): DerivedTabStatus?
+function TrackerMeta.pick_waiting_target(_self: InternalTracker, summary: StatusSummary, focused_tab_id: number?, direction: "next" | "previous"): DerivedTabStatus?
 	return model.pick_waiting_target(summary, focused_tab_id, direction)
 end
 
@@ -488,6 +481,7 @@ function M.new(): StatusTracker
 		_dismissed_waiting_panes = {},
 		_pane_to_tab = {},
 		_tab_to_key = {},
+		_tab_to_host = {},
 		_tab_last_status = {},
 	}, TrackerMeta) :: any
 	return instance :: StatusTracker

@@ -1,8 +1,11 @@
 --!strict
--- Pure #widgetbar WidgetView projection builder enforcing Tern's WidgetCardRow limits
--- (<= 32 rows, <= 200 chars label/text, 1..64 char ids/action labels, <= 3 actions/row).
+-- Pure #widgetbar WidgetView projection builder combining Slice 2 live attention counts
+-- & Waiting/Failed/Done triage rows with Slice 3 Pinned rows and Layer 2 controls,
+-- strictly enforcing Tern's WidgetCardRow limits (<= 32 rows, <= 200 chars, <= 3 actions).
 -- Zero tern.* or cx.* calls.
 
+local pins = require("./pins")
+local pins_ui = require("./pins_ui")
 local status = require("./status")
 local types = require("./types")
 
@@ -13,6 +16,7 @@ type DerivedTabStatus = types.DerivedTabStatus
 type WidgetCardButtonView = types.WidgetCardButtonView
 type WidgetCardRowView = types.WidgetCardRowView
 type WidgetViewProjection = types.WidgetViewProjection
+type PinResolution = pins.PinResolution
 
 local M = {}
 
@@ -36,7 +40,6 @@ local function normalize_inline_text(text: string): string
 	return cleaned
 end
 
--- UTF-8 safe byte-length clamping so Tern never drops rows over its hard bounds.
 local function clamp_bytes(text: string, max_bytes: number): string
 	if #text <= max_bytes then
 		return text
@@ -45,7 +48,6 @@ local function clamp_bytes(text: string, max_bytes: number): string
 		return string.sub(text, 1, max_bytes)
 	end
 	local cutoff = max_bytes - 3
-	-- Back up past any UTF-8 continuation bytes (10xxxxxx: 128..191) or incomplete leading byte.
 	while cutoff > 0 do
 		local b = string.byte(text, cutoff + 1)
 		if b ~= nil and b >= 128 and b < 192 then
@@ -132,11 +134,12 @@ local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi
 	})
 end
 
-local function build_fingerprint(view: WidgetViewProjection, persisted: PersistedStateV1): string
+local function build_fingerprint(view: WidgetViewProjection, persisted: PersistedStateV1, focused_is_pinned: boolean): string
 	local parts: { string } = {
 		view.text,
 		view.tone or "",
 		view.title or "",
+		tostring(focused_is_pinned),
 		tostring(persisted.layer2_enabled),
 		tostring(persisted.pinned_collapsed),
 	}
@@ -156,10 +159,15 @@ local function build_fingerprint(view: WidgetViewProjection, persisted: Persiste
 	return table.concat(parts, "\0")
 end
 
--- Builds a filter-independent live attention widget view and deterministic change fingerprint.
-function M.build(snapshot: Snapshot, persisted: PersistedStateV1, summary: StatusSummary): (WidgetViewProjection, string)
+function M.build(
+	snapshot: Snapshot,
+	persisted: PersistedStateV1,
+	summary: StatusSummary,
+	resolution: PinResolution
+): (WidgetViewProjection, string)
 	local counts = summary.counts
-	local pinned_count = #persisted.pins
+	local pinned_count = #resolution.resolved
+	local focused_is_pinned = resolution.focused_pin_index ~= nil
 	local multi_host = #snapshot.hosts > 1
 
 	local pill_tone: string
@@ -199,10 +207,11 @@ function M.build(snapshot: Snapshot, persisted: PersistedStateV1, summary: Statu
 	end
 
 	local summary_text = string.format(
-		"%d needs you · %d failed · %d done · %s · %s",
+		"%d needs you · %d failed · %d done · %d pinned · %s · %s",
 		counts.needs,
 		counts.failed,
 		counts.done,
+		pinned_count,
 		plural(#snapshot.sessions, "session", "sessions"),
 		plural(counts.total_tabs, "tab", "tabs")
 	)
@@ -210,9 +219,13 @@ function M.build(snapshot: Snapshot, persisted: PersistedStateV1, summary: Statu
 	local card: { WidgetCardRowView } = {
 		sanitize_row({
 			id = "summary",
-			label = "Attention",
+			label = "Sessions",
 			text = summary_text,
 			tone = pill_tone,
+			actions = {
+				{ id = "toggle_pin", label = if focused_is_pinned then "Unpin tab" else "Pin tab" },
+				{ id = "manage_pinned", label = "Pinned..." },
+			},
 		}),
 	}
 
@@ -251,38 +264,58 @@ function M.build(snapshot: Snapshot, persisted: PersistedStateV1, summary: Statu
 		end
 	end
 
-	-- Reserve 1 row for the footer.
-	local available_slots = MAX_CARD_ROWS - #card - 1
-	if #attention_tabs <= available_slots then
+	-- Reserve 1 footer row plus room for Pinned rows when both attention and pins are non-empty.
+	local pinned_reserve = 0
+	if pinned_count > 0 then
+		pinned_reserve = if persisted.pinned_collapsed then 1 else math.min(pinned_count + 1, 10)
+	end
+	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - 1 - pinned_reserve)
+	if #attention_tabs <= attention_slots then
 		for _, tab in attention_tabs do
 			table.insert(card, format_attention_row(tab, snapshot.now_ms, multi_host))
 		end
-	else
-		local show_count = math.max(0, available_slots - 1)
+	elseif attention_slots > 0 then
+		local show_count = math.max(0, attention_slots - 1)
 		for i = 1, show_count do
 			table.insert(card, format_attention_row(attention_tabs[i], snapshot.now_ms, multi_host))
 		end
-		local omitted = #attention_tabs - show_count
 		table.insert(
 			card,
 			sanitize_row({
 				id = "overflow",
 				label = "More",
-				text = string.format("... %d more attention tabs", omitted),
+				text = string.format("... %d more attention tabs", #attention_tabs - show_count),
 				tone = "muted",
 			})
 		)
 	end
 
+	-- Append Slice 3 Pinned rows respecting remaining card capacity (1 trailing footer row reserved).
+	local pin_fp_scratch: { string } = {}
+	pins_ui.append_pinned_card_rows(card, pin_fp_scratch, snapshot, persisted, resolution, 1)
+
+	local footer_actions: { WidgetCardButtonView } = {}
+	if pinned_count > 0 then
+		table.insert(footer_actions, { id = "unpin_all", label = "Unpin all" })
+	end
+	table.insert(footer_actions, {
+		id = "toggle_layer2",
+		label = if persisted.layer2_enabled then "CSS: On" else "CSS: Off",
+	})
+	table.insert(footer_actions, { id = "setup_widget", label = "Setup widget" })
+
+	local footer_text = if persisted.layer2_enabled
+		then "CSS shaping: On"
+		else "CSS shaping: Off (Layer 1 active)"
+
 	table.insert(
 		card,
 		sanitize_row({
 			id = "footer",
-			label = "Widget",
-			text = "Place or remove this card in Tern's widget bar",
-			actions = {
-				{ id = "setup_widget", label = "Setup widget" },
-			},
+			label = "Controls",
+			text = footer_text,
+			tone = if persisted.layer2_enabled then "muted" else "warn",
+			actions = footer_actions,
 		})
 	)
 
@@ -294,7 +327,7 @@ function M.build(snapshot: Snapshot, persisted: PersistedStateV1, summary: Statu
 		card = card,
 	}
 
-	return view, build_fingerprint(view, persisted)
+	return view, build_fingerprint(view, persisted, focused_is_pinned)
 end
 
 function M.initial(): WidgetViewProjection

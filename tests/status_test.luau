@@ -459,18 +459,18 @@ local cases: { harness.TestCase } = {
 			local pick_out = instance:handle(snap, { kind = "command", id = "mark_seen" })
 			harness.assert_eq(#pick_out.effects, 1, "mark_seen opens picker when focused tab has no unseen mark")
 			local pick_eff = pick_out.effects[1]
-			harness.assert_eq(pick_eff.kind, "open_pick", "effect is open_pick")
-			if pick_eff.kind == "open_pick" then
-				harness.assert_eq(pick_eff.pick.kind, "mark_seen", "picker kind is mark_seen")
-				harness.assert_eq(#pick_eff.pick.items, 2, "picker lists both Failed and Done unseen tabs")
-				harness.assert_eq(pick_eff.pick.items[1].label, "FailBg", "Failed listed before Done")
-				harness.assert_eq(pick_eff.pick.items[2].label, "DoneBg", "Done listed second")
+			harness.assert_eq(pick_eff.kind, "pick", "effect is pick")
+			if pick_eff.kind == "pick" then
+				harness.assert_eq(pick_eff.request.kind, "mark_seen", "picker kind is mark_seen")
+				harness.assert_eq(#pick_eff.request.items, 2, "picker lists both Failed and Done unseen tabs")
+				harness.assert_eq(pick_eff.request.items[1].label, "FailBg", "Failed listed before Done")
+				harness.assert_eq(pick_eff.request.items[2].label, "DoneBg", "Done listed second")
 
 				-- Picking DoneBg marks it seen without changing focus and clears its marks CSS
 				local picked = instance:handle(snap, {
 					kind = "pick_result",
 					pick_kind = "mark_seen",
-					item_id = pick_eff.pick.items[2].id,
+					choice_id = pick_eff.request.items[2].id,
 				})
 				harness.assert_eq(instance:get_status_summary().by_tab_id[2].status, "idle", "DoneBg cleared to Idle")
 				harness.assert_eq(picked.marks_css_changed, true, "marks CSS cleared when DoneBg marked seen")
@@ -645,7 +645,7 @@ local cases: { harness.TestCase } = {
 			local direct_out = instance:handle(snap, { kind = "command", id = "mark_seen" })
 			harness.assert_eq(instance:get_status_summary().by_tab_id[1].status, "other", "focused alert cleared directly")
 			for _, eff in direct_out.effects do
-				harness.assert_true(eff.kind ~= "open_pick", "focused mark_seen must not open picker")
+				harness.assert_true(eff.kind ~= "pick", "focused mark_seen must not open picker")
 			end
 
 			-- Widget Jump on RemoteWait (session 11) switches session and focuses pane 202
