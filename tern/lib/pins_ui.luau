@@ -85,23 +85,35 @@ function M.append_pinned_card_rows(
 	snapshot: Snapshot,
 	persisted: PersistedStateV1,
 	resolution: PinResolution,
-	reserved_trailing_rows: number
+	reserved_trailing_rows: number,
+	visible_override: { ResolvedPin }?,
+	hidden_pin_count: number?
 )
-	local pinned_count = #resolution.resolved
-	if pinned_count == 0 then
+	local total_pinned = #resolution.resolved
+	if total_pinned == 0 then
 		return
 	end
 
+	local display_pins: { ResolvedPin } = if visible_override ~= nil then visible_override else resolution.resolved
+	local hidden_pins = hidden_pin_count or 0
+	local visible_count = #display_pins
 	local multi_host = #snapshot.hosts > 1
-	local header_text = if persisted.pinned_collapsed
-		then string.format("%d pinned (collapsed)", pinned_count)
-		else string.format("%d pinned", pinned_count)
+	local header_text: string
+	if persisted.pinned_collapsed then
+		header_text = string.format("%d pinned (collapsed)", total_pinned)
+	elseif hidden_pins > 0 and visible_count == 0 then
+		header_text = string.format("%d pinned (all hidden by filter)", total_pinned)
+	elseif hidden_pins > 0 then
+		header_text = string.format("%d pinned (%d hidden)", total_pinned, hidden_pins)
+	else
+		header_text = string.format("%d pinned", total_pinned)
+	end
 
 	table.insert(card, {
 		id = "pinned-header",
 		label = "Pinned",
 		text = M.clamp_text(header_text, M.MAX_WIDGET_TEXT_LEN),
-		tone = if persisted.pinned_collapsed then "muted" else "accent",
+		tone = if persisted.pinned_collapsed or visible_count == 0 then "muted" else "accent",
 		actions = {
 			{
 				id = "toggle_pinned_collapsed",
@@ -111,18 +123,18 @@ function M.append_pinned_card_rows(
 		},
 	})
 
-	if persisted.pinned_collapsed then
+	if persisted.pinned_collapsed or visible_count == 0 then
 		return
 	end
 
 	-- Reserve space for optional overflow row + trailing footer within Tern's 32-row card cap.
 	local available = M.MAX_WIDGET_CARD_ROWS - #card - reserved_trailing_rows - 1
 	local max_rows = math.max(0, math.min(MAX_PIN_CARD_ROWS, available))
-	local shown = math.min(pinned_count, max_rows)
+	local shown = math.min(visible_count, max_rows)
 
 	for i = 1, shown do
-		local item = resolution.resolved[i]
-		local row_id = M.widget_pin_row_id(item.pin_id, i)
+		local item = display_pins[i]
+		local row_id = M.widget_pin_row_id(item.pin_id, item.index)
 		local ctx_text = M.clamp_text(M.format_pin_context(item, multi_host), M.MAX_WIDGET_TEXT_LEN)
 		local label_text = M.clamp_text(item.display_label, M.MAX_WIDGET_TEXT_LEN)
 		local row_tone: string? = nil
@@ -136,9 +148,9 @@ function M.append_pinned_card_rows(
 				row_tone = "accent"
 			end
 			table.insert(row_actions, { id = "pin_jump", label = "Jump" })
-			if i > 1 then
+			if item.index > 1 then
 				table.insert(row_actions, { id = "pin_up", label = "Up" })
-			elseif pinned_count > 1 then
+			elseif total_pinned > 1 then
 				table.insert(row_actions, { id = "pin_down", label = "Down" })
 			end
 			table.insert(row_actions, { id = "pin_unpin", label = "Unpin" })
@@ -153,22 +165,22 @@ function M.append_pinned_card_rows(
 		})
 		table.insert(
 			fp_parts,
-			table.concat({ row_id, label_text, ctx_text, row_tone or "", tostring(i) }, "\1")
+			table.concat({ row_id, label_text, ctx_text, row_tone or "", tostring(item.index) }, "\1")
 		)
 	end
 
-	if pinned_count > shown then
-		local hidden_count = pinned_count - shown
+	if visible_count > shown then
+		local more_count = visible_count - shown
 		table.insert(card, {
 			id = "pinned-more",
 			label = "Pinned",
-			text = string.format("... %d more pinned", hidden_count),
+			text = string.format("... %d more pinned", more_count),
 			tone = "muted",
 			actions = {
 				{ id = "manage_pinned", label = "View all..." },
 			},
 		})
-		table.insert(fp_parts, "more:" .. tostring(hidden_count))
+		table.insert(fp_parts, "more:" .. tostring(more_count))
 	end
 end
 

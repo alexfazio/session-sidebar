@@ -257,3 +257,6 @@ echo "Tern E2E passed (manifest, #widgetbar, onboarding one-shot, kv.json [], se
 
 # Run Slice 3 (DEV-1535) Pinned sessions + Layer 2 CSS lifting + kill-switch E2E
 "$ROOT_DIR/scripts/e2e_pins.sh"
+
+# Run Slice 4 (DEV-1536) View/Filter menu, Host/Status filters, 3-option Sort, and visual-order stepping E2E
+"$ROOT_DIR/scripts/e2e_filters.sh"

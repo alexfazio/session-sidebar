@@ -4,6 +4,7 @@
 -- strictly enforcing Tern's WidgetCardRow limits (<= 32 rows, <= 200 chars, <= 3 actions).
 -- Zero tern.* or cx.* calls.
 
+local filters = require("./filters")
 local pins = require("./pins")
 local pins_ui = require("./pins_ui")
 local status = require("./status")
@@ -11,12 +12,15 @@ local types = require("./types")
 
 type Snapshot = types.Snapshot
 type PersistedStateV1 = types.PersistedStateV1
+type WindowViewState = types.WindowViewState
 type StatusSummary = types.StatusSummary
 type DerivedTabStatus = types.DerivedTabStatus
 type WidgetCardButtonView = types.WidgetCardButtonView
 type WidgetCardRowView = types.WidgetCardRowView
 type WidgetViewProjection = types.WidgetViewProjection
 type PinResolution = pins.PinResolution
+type ResolvedPin = pins.ResolvedPin
+type FilterEvaluation = filters.FilterEvaluation
 
 local M = {}
 
@@ -134,7 +138,13 @@ local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi
 	})
 end
 
-local function build_fingerprint(view: WidgetViewProjection, persisted: PersistedStateV1, focused_is_pinned: boolean): string
+local function build_fingerprint(
+	view: WidgetViewProjection,
+	persisted: PersistedStateV1,
+	win_view: WindowViewState,
+	eval: FilterEvaluation,
+	focused_is_pinned: boolean
+): string
 	local parts: { string } = {
 		view.text,
 		view.tone or "",
@@ -142,6 +152,11 @@ local function build_fingerprint(view: WidgetViewProjection, persisted: Persiste
 		tostring(focused_is_pinned),
 		tostring(persisted.layer2_enabled),
 		tostring(persisted.pinned_collapsed),
+		win_view.group_by,
+		win_view.sort_by,
+		win_view.hosts_mode,
+		eval.filter_summary or "",
+		tostring(eval.hidden_tab_count),
 	}
 	if view.card ~= nil then
 		for _, row in view.card do
@@ -162,13 +177,16 @@ end
 function M.build(
 	snapshot: Snapshot,
 	persisted: PersistedStateV1,
+	win_view: WindowViewState,
 	summary: StatusSummary,
-	resolution: PinResolution
+	resolution: PinResolution,
+	eval: FilterEvaluation
 ): (WidgetViewProjection, string)
 	local counts = summary.counts
 	local pinned_count = #resolution.resolved
 	local focused_is_pinned = resolution.focused_pin_index ~= nil
 	local multi_host = #snapshot.hosts > 1
+	local filtered = eval.has_active_filters
 
 	local pill_tone: string
 	if counts.needs > 0 then
@@ -177,7 +195,7 @@ function M.build(
 		pill_tone = "error"
 	elseif counts.done > 0 then
 		pill_tone = "ok"
-	elseif pinned_count > 0 then
+	elseif filtered or pinned_count > 0 then
 		pill_tone = "accent"
 	else
 		pill_tone = "muted"
@@ -205,6 +223,9 @@ function M.build(
 	else
 		pill_text = table.concat(pill_parts, " · ")
 	end
+	if filtered then
+		pill_text = pill_text .. " · Filtered"
+	end
 
 	local summary_text = string.format(
 		"%d needs you · %d failed · %d done · %d pinned · %s · %s",
@@ -223,11 +244,43 @@ function M.build(
 			text = summary_text,
 			tone = pill_tone,
 			actions = {
+				{ id = "view_filter_menu", label = "View / Filter…" },
 				{ id = "toggle_pin", label = if focused_is_pinned then "Unpin tab" else "Pin tab" },
 				{ id = "manage_pinned", label = "Pinned..." },
 			},
 		}),
 	}
+
+	local has_custom_sort = win_view.sort_by ~= "manual"
+	local has_custom_group = win_view.group_by ~= "host"
+	if filtered or has_custom_sort or has_custom_group then
+		local desc_parts: { string } = {}
+		if eval.filter_summary ~= nil then
+			table.insert(desc_parts, eval.filter_summary)
+		end
+		if eval.hidden_tab_count > 0 then
+			table.insert(desc_parts, string.format("%d hidden", eval.hidden_tab_count))
+		end
+		if has_custom_sort then
+			table.insert(desc_parts, "Sort: " .. (filters.SORT_LABEL[win_view.sort_by] or win_view.sort_by))
+		end
+		if has_custom_group then
+			table.insert(desc_parts, "Group: " .. (filters.GROUP_LABEL[win_view.group_by] or win_view.group_by))
+		end
+		table.insert(
+			card,
+			sanitize_row({
+				id = "view-filter",
+				label = if filtered then "Filtered" else "View",
+				text = table.concat(desc_parts, " · "),
+				tone = if filtered then "accent" else "muted",
+				actions = {
+					{ id = "status_filter", label = "Status…" },
+					{ id = "reset_defaults", label = "Reset" },
+				},
+			})
+		)
+	end
 
 	if #summary.waiting_queue > 0 or #summary.markable_tabs > 0 then
 		local triage_actions: { WidgetCardButtonView } = {}
@@ -264,10 +317,16 @@ function M.build(
 		end
 	end
 
-	-- Reserve 1 footer row plus room for Pinned rows when both attention and pins are non-empty.
+	-- Reserve 1 footer row plus room for visible Pinned rows when both attention and pins are non-empty.
+	local visible_pin_items: { ResolvedPin } = {}
+	for _, fp in eval.visible_pinned do
+		table.insert(visible_pin_items, fp.pin)
+	end
 	local pinned_reserve = 0
 	if pinned_count > 0 then
-		pinned_reserve = if persisted.pinned_collapsed then 1 else math.min(pinned_count + 1, 10)
+		pinned_reserve = if persisted.pinned_collapsed or #visible_pin_items == 0
+			then 1
+			else math.min(#visible_pin_items + 1, 10)
 	end
 	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - 1 - pinned_reserve)
 	if #attention_tabs <= attention_slots then
@@ -290,9 +349,18 @@ function M.build(
 		)
 	end
 
-	-- Append Slice 3 Pinned rows respecting remaining card capacity (1 trailing footer row reserved).
+	-- Append Slice 3 Pinned rows respecting active filters & card capacity (1 trailing footer row reserved).
 	local pin_fp_scratch: { string } = {}
-	pins_ui.append_pinned_card_rows(card, pin_fp_scratch, snapshot, persisted, resolution, 1)
+	pins_ui.append_pinned_card_rows(
+		card,
+		pin_fp_scratch,
+		snapshot,
+		persisted,
+		resolution,
+		1,
+		visible_pin_items,
+		eval.hidden_pinned_count
+	)
 
 	local footer_actions: { WidgetCardButtonView } = {}
 	if pinned_count > 0 then
@@ -319,15 +387,20 @@ function M.build(
 		})
 	)
 
+	local view_title = "Session Sidebar: " .. summary_text
+	if eval.filter_summary ~= nil then
+		view_title = view_title .. " · " .. eval.filter_summary
+	end
+
 	local view: WidgetViewProjection = {
 		text = pill_text,
 		icon = "sidebar",
 		tone = pill_tone,
-		title = "Session Sidebar: " .. summary_text,
+		title = view_title,
 		card = card,
 	}
 
-	return view, build_fingerprint(view, persisted, focused_is_pinned)
+	return view, build_fingerprint(view, persisted, win_view, eval, focused_is_pinned)
 end
 
 function M.initial(): WidgetViewProjection
