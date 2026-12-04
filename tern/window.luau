@@ -317,6 +317,31 @@ register_command("manage_pinned", "Session Sidebar: Manage pinned tabs", "pin", 
 register_command("move_tab_to_session", "Session Sidebar: Move tab to session…", "arrow-right", "ctrl+alt+r")
 register_command("close_other_tabs", "Session Sidebar: Close other tabs in session", "x", "ctrl+alt+w")
 
+-- Slice 4 (DEV-1536): Unified View/Filter menu & Status filter (collision-free default chords).
+register_command("view_filter_menu", "Session Sidebar: Open View / Filter menu", "sidebar", "ctrl+alt+v")
+register_command("status_filter", "Session Sidebar: Filter by status…", "eye", "ctrl+alt+s")
+
+-- Minimal documented tern.override set (leaving native `inbox` and `new_tab` untouched).
+tern.override("next_tab", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "next_tab" })
+	return outputs.override_handled
+end)
+
+tern.override("previous_tab", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "previous_tab" })
+	return outputs.override_handled
+end)
+
+tern.override("next_tab_across_sessions", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "next_tab_across_sessions" })
+	return outputs.override_handled
+end)
+
+tern.override("previous_tab_across_sessions", function(cx: WindowCx): boolean?
+	local outputs = dispatch(cx, { kind = "override", id = "previous_tab_across_sessions" })
+	return outputs.override_handled
+end)
+
 tern.override("move_tab_left", function(cx: WindowCx): boolean?
 	local outputs = dispatch(cx, { kind = "override", id = "move_tab_left" })
 	return outputs.override_handled

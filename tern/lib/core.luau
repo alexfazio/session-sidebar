@@ -1,15 +1,18 @@
 --!strict
 -- Pure SessionSidebarCore (zero tern.* or cx.* references).
--- Orchestrates Slice 2 five-status/marks/waiting triage and Slice 3 pinned sessions/Layer 2 CSS.
+-- Orchestrates Slice 2 status/marks/triage, Slice 3 pins/Layer 2 CSS, Slice 4 view/filters/sort/stepping, and Slice 6 tab ops.
 
 local css_marks = require("./css_marks")
 local css_shape = require("./css_shape")
+local filters = require("./filters")
 local persistence = require("./persistence")
 local pins = require("./pins")
 local pins_ui = require("./pins_ui")
 local status = require("./status")
+local stepping = require("./stepping")
 local tab_ops = require("./tab_ops")
 local types = require("./types")
+local view_menu = require("./view_menu")
 local widget_view = require("./widget_view")
 
 type PersistedStateV1 = types.PersistedStateV1
@@ -24,9 +27,8 @@ type ArrayTagger = types.ArrayTagger
 type DerivedTabStatus = types.DerivedTabStatus
 type StatusSummary = types.StatusSummary
 type StatusTracker = status.StatusTracker
-type PinResolution = pins.PinResolution
+type FilterTracker = filters.FilterTracker
 type TabPinBinding = pins.TabPinBinding
-type PinnedCssRow = css_shape.PinnedCssRow
 
 export type SessionSidebarCore = {
 	handle: (self: SessionSidebarCore, snapshot: Snapshot, event: CoreEvent) -> CoreOutputs,
@@ -39,6 +41,7 @@ export type SessionSidebarCore = {
 type InternalCore = SessionSidebarCore & {
 	_persisted: PersistedStateV1,
 	_view: WindowViewState,
+	_filter_tracker: FilterTracker,
 	_status_tracker: StatusTracker,
 	_status_summary: StatusSummary,
 	_widget: WidgetViewProjection,
@@ -62,16 +65,6 @@ local function initial_status_summary(): StatusSummary
 		markable_tabs = {},
 		unseen_done_panes = {},
 	}
-end
-
-local function build_pinned_css_rows(resolution: PinResolution): { PinnedCssRow }
-	local rows: { PinnedCssRow } = {}
-	for _, item in resolution.resolved do
-		if item.pane_id ~= nil then
-			table.insert(rows, { pane_id = item.pane_id, offline = item.is_offline })
-		end
-	end
-	return rows
 end
 
 local function current_session_id(snapshot: Snapshot): number?
@@ -187,6 +180,8 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 	local override_handled = false
 	local needs_status_recompute = false
 
+	filters.apply_event(self._filter_tracker, snapshot, event)
+
 	if event.kind == "tab_closed" then
 		if pins.prune_closed_tab(self._persisted.pins, snapshot, self._tab_pin_bindings, event.tab) then
 			persisted_dirty = true
@@ -229,6 +224,17 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 		if action_id == "setup_widget" then
 			action_handled = true
 			table.insert(effects, { kind = "command", command = "edit_widgets" })
+		elseif action_id == "view_filter_menu" then
+			action_handled = true
+			table.insert(effects, { kind = "pick", request = view_menu.build_view_filter_menu(snapshot, self._view, summary) })
+		elseif action_id == "status_filter" then
+			action_handled = true
+			table.insert(effects, { kind = "pick", request = view_menu.build_status_filter_menu(self._view, summary) })
+		elseif action_id == "reset_defaults" then
+			action_handled = true
+			filters.reset_to_defaults(self._view, self._persisted)
+			persisted_dirty = true
+			table.insert(effects, { kind = "toast", level = "info", text = "Reset sidebar view and filters to defaults" })
 		elseif action_id == "next_waiting" then
 			action_handled = true
 			handle_waiting_jump(self, snapshot, summary, "next", effects)
@@ -354,16 +360,17 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 	elseif event.kind == "widget_action" then
 		run_action(event.act, event.row)
 	elseif event.kind == "override" then
-		if event.id == "move_tab_left" or event.id == "move_tab_right" then
-			local dir: "up" | "down" = if event.id == "move_tab_left" then "up" else "down"
-			local is_pinned, changed = pins.move_focused(self._persisted.pins, resolution, dir)
-			if is_pinned then
-				override_handled = true
-				if changed then
-					persisted_dirty = true
-					refresh_resolution()
-				end
-			end
+		local pre_eval = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+		local handled, dirty, pins_changed =
+			stepping.handle_override(event.id, snapshot, self._persisted, self._view, resolution, pre_eval, effects)
+		if handled then
+			override_handled = true
+		end
+		if dirty then
+			persisted_dirty = true
+		end
+		if pins_changed then
+			refresh_resolution()
 		end
 	elseif event.kind == "pick_result" then
 		if event.pick_kind == "mark_seen" and event.choice_id ~= nil then
@@ -371,6 +378,16 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 			if tab_id ~= nil then
 				action_handled = true
 				mark_tab_by_id(tab_id)
+			end
+		elseif event.pick_kind == "view_filter_menu" or event.pick_kind == "status_filter" then
+			if event.choice_id ~= nil then
+				local handled, dirty = view_menu.handle_pick_result(event.pick_kind, event.choice_id, snapshot, self._view, self._persisted, effects)
+				if handled then
+					action_handled = true
+				end
+				if dirty then
+					persisted_dirty = true
+				end
 			end
 		elseif event.pick_kind == "manage_pinned" and event.choice_id ~= nil then
 			local handled, dirty = pins_ui.handle_pick_choice(event.choice_id, self._persisted, resolution, effects, run_action)
@@ -405,6 +422,8 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 	self._status_summary = summary
 	self._tab_pin_bindings = resolution.tab_bindings
 
+	local eval = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+
 	local next_marks_css = css_marks.render(summary.unseen_done_panes)
 	local marks_css_changed = (not self._marks_css_applied) or (next_marks_css ~= self._marks_css)
 	if marks_css_changed then
@@ -412,17 +431,13 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 		self._marks_css_applied = true
 	end
 
-	local next_shape_css = css_shape.generate({
-		layer2_enabled = self._persisted.layer2_enabled,
-		pinned_collapsed = self._persisted.pinned_collapsed,
-		pinned_rows = build_pinned_css_rows(resolution),
-	})
+	local next_shape_css = css_shape.generate(filters.to_shape_options(self._persisted, self._view, eval))
 	local sidebar_shape_css_changed = next_shape_css ~= self._sidebar_shape_css
 	if sidebar_shape_css_changed then
 		self._sidebar_shape_css = next_shape_css
 	end
 
-	local next_widget, next_fingerprint = widget_view.build(snapshot, self._persisted, summary, resolution)
+	local next_widget, next_fingerprint = widget_view.build(snapshot, self._persisted, self._view, summary, resolution, eval)
 	local widget_changed = next_fingerprint ~= self._widget_fingerprint
 	if widget_changed then
 		self._widget = next_widget
@@ -464,6 +479,7 @@ function Core.new(raw_persisted: any?): SessionSidebarCore
 	local instance: InternalCore = setmetatable({
 		_persisted = persisted,
 		_view = persistence.default_window_view(persisted),
+		_filter_tracker = filters.new_tracker(),
 		_status_tracker = status.new(),
 		_status_summary = initial_status_summary(),
 		_widget = widget_view.initial(),
