@@ -143,6 +143,69 @@ export type CoreEvent =
 	| { kind: "session_ended", session: number, name: string, shown: boolean }
 	| { kind: "widget_action", row: string, act: string }
 	| { kind: "command", id: string }
+	| { kind: "pick_result", pick_kind: string, item_id: string? }
+
+-- Derived tab/workspace status projection shared across pure modules.
+export type DerivedTabStatus = {
+	tab_id: number,
+	session_id: number,
+	session_name: string,
+	host_id: number,
+	host_name: string,
+	host_online: boolean,
+	storage_key: string,
+	composite_key: CompositeTabKey,
+	display_name: string,
+	primary_pane_id: number,
+	target_pane_id: number,
+	status: StatusKey,
+	matching_statuses: { [StatusKey]: boolean },
+	pane_statuses: { [number]: StatusKey },
+	unseen_done_panes: { number },
+	has_unseen: boolean,
+	unseen_kind: UnseenStatus?,
+	has_dismissible_alert: boolean,
+	state_changed_epoch_ms: number?,
+	detail: string?,
+	is_focused: boolean,
+}
+
+export type StatusCounts = {
+	needs: number,
+	failed: number,
+	done: number,
+	working: number,
+	idle: number,
+	other: number,
+	total_tabs: number,
+}
+
+export type StatusSummary = {
+	tabs: { DerivedTabStatus },
+	by_tab_id: { [number]: DerivedTabStatus },
+	counts: StatusCounts,
+	waiting_queue: { DerivedTabStatus },
+	markable_tabs: { DerivedTabStatus },
+	unseen_done_panes: { number },
+}
+
+-- Declarative cx:pick request emitted by pure core and executed by window.luau.
+export type PickItemView = {
+	id: string,
+	label: string,
+	detail: string?,
+	group: string?,
+	icon: string?,
+	current: boolean?,
+}
+
+export type PickRequest = {
+	kind: string,
+	placeholder: string,
+	icon: string?,
+	action: string?,
+	items: { PickItemView },
+}
 
 -- Projected widget view matching Tern's WidgetView / WidgetCardRow limits.
 export type WidgetCardButtonView = {
@@ -176,6 +239,7 @@ export type Effect =
 	| { kind: "focus_pane", pane_id: number }
 	| { kind: "close_pane", pane_id: number }
 	| { kind: "move_to_new_tab", pane_id: number, session_id: number }
+	| { kind: "open_pick", pick: PickRequest }
 
 export type CoreOutputs = {
 	widget: WidgetViewProjection,
@@ -185,6 +249,7 @@ export type CoreOutputs = {
 	sidebar_shape_css: string,
 	sidebar_shape_css_changed: boolean,
 	persisted_dirty: boolean,
+	action_handled: boolean,
 	effects: { Effect },
 }
 

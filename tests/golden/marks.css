@@ -1,0 +1,27 @@
+/* session-sidebar:marks */
+.tn-dk-c[data-pane='105']:not([data-st='waiting']):not([data-st='failed']):not([data-st='working']),
+.tn-dk-c[data-pane='8589934593']:not([data-st='waiting']):not([data-st='failed']):not([data-st='working']) {
+	position: relative;
+	overflow: visible;
+}
+.tn-dk-c[data-pane='105']:not([data-st='waiting']):not([data-st='failed']):not([data-st='working'])::after,
+.tn-dk-c[data-pane='8589934593']:not([data-st='waiting']):not([data-st='failed']):not([data-st='working'])::after {
+	content: "✓";
+	position: absolute;
+	right: -2px;
+	bottom: -2px;
+	width: 10px;
+	height: 10px;
+	border-radius: 999px;
+	background: var(--ok-fill, var(--ok));
+	color: light-dark(var(--panel), var(--ink));
+	border: 1px solid var(--panel);
+	box-shadow: 0 0 0 1px rgb(from var(--ok) r g b / 35%);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 7px;
+	font-weight: 700;
+	line-height: 1;
+	pointer-events: none;
+}

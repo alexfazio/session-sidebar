@@ -5,6 +5,7 @@ local process = require("@lune/process")
 local harness = require("./harness")
 local persistence_cases = require("./persistence_test")
 local core_cases = require("./core_test")
+local status_cases = require("./status_test")
 
 local total_passed = 0
 local total_failed = 0
@@ -17,6 +18,7 @@ end
 
 run_group("persistence", persistence_cases)
 run_group("core", core_cases)
+run_group("status", status_cases)
 
 print(string.format("\nSeam 2 summary: %d passed, %d failed.", total_passed, total_failed))
 if total_failed > 0 then

@@ -20,6 +20,15 @@ type WidgetViewProjection = types.WidgetViewProjection
 local WIDGET_ID = "sidebar"
 local RECONCILE_INTERVAL_MS = 250
 
+-- Anchor Unix epoch ms to Tern's monotonic clock so state_changed_epoch_ms survives
+-- restarts while advancing smoothly with Tern's virtual/monotonic timer clock.
+local boot_epoch_ms = os.time() * 1000
+local boot_mono_ms = tern.now()
+
+local function now_epoch_ms(): number
+	return math.floor(boot_epoch_ms + (tern.now() - boot_mono_ms))
+end
+
 local function array_tag(t: any): any
 	return tern.json.array(t)
 end
@@ -137,7 +146,7 @@ local function snapshot_from_cx(cx: WindowCx): Snapshot
 	end
 
 	return {
-		now_ms = tern.now(),
+		now_ms = now_epoch_ms(),
 		hosts = hosts,
 		sessions = sessions,
 		tabs = tabs,
@@ -151,6 +160,8 @@ local sidebar_core = core.new(tern.kv.get(persistence.KV_STATE_KEY))
 local cached_widget: WidgetView = to_tern_widget_view(sidebar_core:get_widget_view())
 local reconcile_timer: TimerHandle? = nil
 local unloaded = false
+
+local dispatch: (cx: WindowCx, event: CoreEvent) -> CoreOutputs
 
 local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
 	if outputs.persisted_dirty then
@@ -184,12 +195,46 @@ local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
 				cx.layout:close(eff.pane_id)
 			elseif eff.kind == "move_to_new_tab" then
 				cx.layout:move_to_new_tab(eff.pane_id, eff.session_id)
+			elseif eff.kind == "open_pick" then
+				local pick_items: { PickItem } = {}
+				for _, item in eff.pick.items do
+					table.insert(pick_items, {
+						id = item.id,
+						label = item.label,
+						detail = item.detail,
+						group = item.group,
+						icon = item.icon,
+						current = item.current,
+					})
+				end
+				if #pick_items > 0 then
+					local pick_kind = eff.pick.kind
+					cx:pick({
+						items = pick_items,
+						placeholder = eff.pick.placeholder,
+						icon = eff.pick.icon,
+						action = eff.pick.action,
+					}):next(function(choice: PickItem?, _err: string?, fresh_cx: WindowCx?)
+						if unloaded or fresh_cx == nil then
+							return
+						end
+						local chosen_id: string? = nil
+						if choice ~= nil and type(choice.id) == "string" then
+							chosen_id = choice.id
+						end
+						dispatch(fresh_cx, {
+							kind = "pick_result",
+							pick_kind = pick_kind,
+							item_id = chosen_id,
+						})
+					end)
+				end
 			end
 		end
 	end
 end
 
-local function dispatch(cx: WindowCx, event: CoreEvent): CoreOutputs
+dispatch = function(cx: WindowCx, event: CoreEvent): CoreOutputs
 	local outputs = sidebar_core:handle(snapshot_from_cx(cx), event)
 	apply_outputs(outputs, cx)
 	return outputs
@@ -238,6 +283,39 @@ tern.command({
 	end,
 })
 
+tern.command({
+	id = "next_waiting",
+	title = "Session Sidebar: Next waiting session",
+	icon = "arrow-down",
+	group = "Session Sidebar",
+	keys = { "ctrl+alt+n" },
+	run = function(cx: WindowCx)
+		dispatch(cx, { kind = "command", id = "next_waiting" })
+	end,
+})
+
+tern.command({
+	id = "previous_waiting",
+	title = "Session Sidebar: Previous waiting session",
+	icon = "arrow-up",
+	group = "Session Sidebar",
+	keys = { "ctrl+alt+b" },
+	run = function(cx: WindowCx)
+		dispatch(cx, { kind = "command", id = "previous_waiting" })
+	end,
+})
+
+tern.command({
+	id = "mark_seen",
+	title = "Session Sidebar: Mark seen / Dismiss",
+	icon = "check",
+	group = "Session Sidebar",
+	keys = { "ctrl+alt+m" },
+	run = function(cx: WindowCx)
+		dispatch(cx, { kind = "command", id = "mark_seen" })
+	end,
+})
+
 tern.on("window_start", function(cx: WindowCx)
 	dispatch(cx, { kind = "window_start" })
 	schedule_reconcile()
@@ -252,7 +330,7 @@ tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
 		row = ev.row,
 		act = ev.act,
 	})
-	return #outputs.effects > 0 or outputs.widget_changed or outputs.persisted_dirty
+	return outputs.action_handled or #outputs.effects > 0 or outputs.widget_changed or outputs.persisted_dirty
 end)
 
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)

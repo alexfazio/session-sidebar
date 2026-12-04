@@ -251,3 +251,7 @@ for logf in "${LOG_FILES[@]}"; do
 done
 
 echo "Tern E2E passed (manifest, #widgetbar, onboarding one-shot, kv.json [], setup_widget, reload, zero log warnings)."
+
+if [ -x "$ROOT_DIR/scripts/e2e_status.sh" ]; then
+  "$ROOT_DIR/scripts/e2e_status.sh"
+fi
