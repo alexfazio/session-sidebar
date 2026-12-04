@@ -1,0 +1,308 @@
+--!strict
+-- Thin Tern window-half runtime adapter for Session Sidebar (`id = "session-sidebar"`).
+-- Keeps chrome formatters O(1) (<4 ms), reconciliation bounded (<50 ms), never captures `cx`
+-- across timers/callbacks, and persists all state through `tern.kv`.
+
+local core = require("./lib/core")
+local persistence = require("./lib/persistence")
+local types = require("./lib/types")
+
+type Snapshot = types.Snapshot
+type HostSnapshot = types.HostSnapshot
+type SessionSnapshot = types.SessionSnapshot
+type TabSnapshot = types.TabSnapshot
+type PaneSnapshot = types.PaneSnapshot
+type AgentSnapshot = types.AgentSnapshot
+type CoreEvent = types.CoreEvent
+type CoreOutputs = types.CoreOutputs
+type WidgetViewProjection = types.WidgetViewProjection
+
+local WIDGET_ID = "sidebar"
+local RECONCILE_INTERVAL_MS = 250
+
+local function array_tag(t: any): any
+	return tern.json.array(t)
+end
+
+local function to_tern_widget_view(proj: WidgetViewProjection): WidgetView
+	local card: { WidgetCardRow }? = nil
+	if proj.card ~= nil then
+		local rows: { WidgetCardRow } = {}
+		for _, row in proj.card do
+			local actions: { WidgetCardButton }? = nil
+			if row.actions ~= nil then
+				local btns: { WidgetCardButton } = {}
+				for _, btn in row.actions do
+					table.insert(btns, {
+						id = btn.id,
+						label = btn.label,
+					})
+				end
+				actions = btns
+			end
+			table.insert(rows, {
+				id = row.id,
+				label = row.label,
+				text = row.text,
+				href = row.href,
+				tone = row.tone,
+				actions = actions,
+			})
+		end
+		card = rows
+	end
+	return {
+		text = proj.text,
+		icon = proj.icon,
+		tone = proj.tone,
+		title = proj.title,
+		command = proj.command,
+		card = card,
+	}
+end
+
+local function snapshot_from_cx(cx: WindowCx): Snapshot
+	local hosts: { HostSnapshot } = {}
+	for _, h in cx.hosts:list() do
+		table.insert(hosts, {
+			id = h.id,
+			name = h.name,
+			kind = h.kind,
+			state = h.state,
+			current = h.current,
+			sessions = h.sessions,
+			panes = h.panes,
+		})
+	end
+
+	local sessions: { SessionSnapshot } = {}
+	for _, s in cx.sessions:list() do
+		table.insert(sessions, {
+			id = s.id,
+			name = s.name,
+			host = s.host,
+			current = s.current,
+			locked = s.locked,
+			tabs = s.tabs,
+		})
+	end
+
+	local tabs: { TabSnapshot } = {}
+	for _, t in cx.session:tabs() do
+		table.insert(tabs, {
+			id = t.id,
+			session = t.session,
+			position = t.position,
+			pane = t.pane,
+			name = t.name,
+			cwd = t.cwd,
+			program = t.program,
+			title = t.title,
+			panes = t.panes,
+			busy = t.busy,
+		})
+	end
+
+	local panes: { PaneSnapshot } = {}
+	for _, p in cx.session:panes() do
+		local pane_kind: string? = p.kind
+		table.insert(panes, {
+			pane = p.pane,
+			tab = p.tab,
+			title = p.title,
+			cwd = p.cwd,
+			program = p.program,
+			busy = p.busy,
+			kind = pane_kind,
+			focused = p.focused,
+			floating = p.floating,
+			parked = p.parked,
+			alert = p.alert,
+			exited = p.exited,
+			error = p.error,
+		})
+	end
+
+	local agents: { AgentSnapshot } = {}
+	for _, a in cx.agents:list() do
+		table.insert(agents, {
+			pane = a.pane,
+			command = a.command,
+			model = a.model,
+			cwd = a.cwd,
+			state = a.state,
+			last_message = a.last_message,
+			delivery_error = a.delivery_error,
+		})
+	end
+
+	return {
+		now_ms = tern.now(),
+		hosts = hosts,
+		sessions = sessions,
+		tabs = tabs,
+		panes = panes,
+		agents = agents,
+		focused_pane = cx.session:focused(),
+	}
+end
+
+local sidebar_core = core.new(tern.kv.get(persistence.KV_STATE_KEY))
+local cached_widget: WidgetView = to_tern_widget_view(sidebar_core:get_widget_view())
+local reconcile_timer: TimerHandle? = nil
+local unloaded = false
+
+local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
+	if outputs.persisted_dirty then
+		tern.kv.set(persistence.KV_STATE_KEY, sidebar_core:get_persisted_state(array_tag))
+	end
+
+	if outputs.marks_css_changed then
+		tern.css("marks", outputs.marks_css)
+	end
+
+	if outputs.sidebar_shape_css_changed then
+		tern.css("sidebar-shape", outputs.sidebar_shape_css)
+	end
+
+	if outputs.widget_changed then
+		cached_widget = to_tern_widget_view(outputs.widget)
+		tern.chrome.refresh()
+	end
+
+	if cx ~= nil then
+		for _, eff in outputs.effects do
+			if eff.kind == "toast" then
+				cx:toast(eff.level, eff.text, eff.sub)
+			elseif eff.kind == "command" then
+				cx:command(eff.command)
+			elseif eff.kind == "switch_session" then
+				cx.sessions:switch(eff.session_id)
+			elseif eff.kind == "focus_pane" then
+				cx.layout:focus(eff.pane_id)
+			elseif eff.kind == "close_pane" then
+				cx.layout:close(eff.pane_id)
+			elseif eff.kind == "move_to_new_tab" then
+				cx.layout:move_to_new_tab(eff.pane_id, eff.session_id)
+			end
+		end
+	end
+end
+
+local function dispatch(cx: WindowCx, event: CoreEvent): CoreOutputs
+	local outputs = sidebar_core:handle(snapshot_from_cx(cx), event)
+	apply_outputs(outputs, cx)
+	return outputs
+end
+
+local function schedule_reconcile()
+	if unloaded then
+		return
+	end
+	if reconcile_timer ~= nil then
+		reconcile_timer:cancel()
+		reconcile_timer = nil
+	end
+	reconcile_timer = tern.timer(RECONCILE_INTERVAL_MS, function(fresh_cx: WindowCx?)
+		reconcile_timer = nil
+		if unloaded then
+			return
+		end
+		if fresh_cx ~= nil then
+			dispatch(fresh_cx, { kind = "reconcile" })
+		end
+		schedule_reconcile()
+	end)
+end
+
+local WIDGET_STYLES: { WidgetStyle } = { "text" }
+
+-- O(1) pure chrome widget formatter (<4 ms); refreshed via tern.chrome.refresh() only on change.
+tern.chrome.widget(WIDGET_ID, {
+	name = "Session Sidebar",
+	description = "Live session counts, waiting triage, pinned sessions, and sidebar controls.",
+	icon = "sidebar",
+	styles = WIDGET_STYLES,
+	render = function(_pane: StatusPaneInfo?): WidgetView?
+		return cached_widget
+	end,
+})
+
+tern.command({
+	id = "setup_widget",
+	title = "Session Sidebar: Setup widget",
+	icon = "sidebar",
+	group = "Session Sidebar",
+	run = function(cx: WindowCx)
+		dispatch(cx, { kind = "command", id = "setup_widget" })
+	end,
+})
+
+tern.on("window_start", function(cx: WindowCx)
+	dispatch(cx, { kind = "window_start" })
+	schedule_reconcile()
+end)
+
+tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
+	if ev.widget ~= WIDGET_ID then
+		return false
+	end
+	local outputs = dispatch(cx, {
+		kind = "widget_action",
+		row = ev.row,
+		act = ev.act,
+	})
+	return #outputs.effects > 0 or outputs.widget_changed or outputs.persisted_dirty
+end)
+
+tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+	dispatch(cx, { kind = "focus", pane = ev.pane, tab = ev.tab })
+end)
+
+tern.on("tab_created", function(ev: TabEvent, cx: WindowCx)
+	dispatch(cx, { kind = "tab_created", tab = ev.tab })
+end)
+
+tern.on("tab_closed", function(ev: TabEvent, cx: WindowCx)
+	dispatch(cx, { kind = "tab_closed", tab = ev.tab })
+end)
+
+tern.on("pane_created", function(ev: PaneEvent, cx: WindowCx)
+	dispatch(cx, { kind = "pane_created", pane = ev.pane })
+end)
+
+tern.on("pane_closed", function(ev: PaneEvent, cx: WindowCx)
+	dispatch(cx, { kind = "pane_closed", pane = ev.pane })
+end)
+
+tern.on("title", function(ev: TitleEvent, cx: WindowCx)
+	dispatch(cx, { kind = "title", pane = ev.pane, title = ev.title })
+end)
+
+tern.on("cwd", function(ev: CwdEvent, cx: WindowCx)
+	dispatch(cx, { kind = "cwd", pane = ev.pane, path = ev.path })
+end)
+
+tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+	dispatch(cx, { kind = "agent_state", pane = ev.pane, old = ev.old, new = ev.new })
+end)
+
+tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
+	dispatch(cx, { kind = "agent_finished", pane = ev.pane, result = ev.result })
+end)
+
+tern.on("session_ended", function(ev: SessionEndedEvent, cx: WindowCx)
+	dispatch(cx, { kind = "session_ended", session = ev.session, name = ev.name, shown = ev.shown })
+end)
+
+tern.on("unload", function(_cx: WindowCx?)
+	unloaded = true
+	if reconcile_timer ~= nil then
+		reconcile_timer:cancel()
+		reconcile_timer = nil
+	end
+end)
+
+-- Arm the bounded 250 ms reconciliation loop on load so live `tern plugin reload`
+-- into an already-open window reconciles immediately without waiting for `window_start`.
+schedule_reconcile()
