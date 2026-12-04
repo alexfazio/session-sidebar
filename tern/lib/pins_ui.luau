@@ -1,0 +1,306 @@
+--!strict
+-- Pure Layer 1 UI projection helpers for Pinned sessions (#widgetbar rows, cx:pick Pinned manager,
+-- and cross-session jump effects). Zero tern.* or cx.* references.
+
+local pins = require("./pins")
+local types = require("./types")
+
+type PersistedStateV1 = types.PersistedStateV1
+type Snapshot = types.Snapshot
+type Effect = types.Effect
+type WidgetCardButtonView = types.WidgetCardButtonView
+type WidgetCardRowView = types.WidgetCardRowView
+type PickChoiceProjection = types.PickChoiceProjection
+type PickRequestProjection = types.PickRequestProjection
+type PinResolution = pins.PinResolution
+type ResolvedPin = pins.ResolvedPin
+
+local M = {}
+
+M.MAX_WIDGET_CARD_ROWS = 32
+M.MAX_WIDGET_TEXT_LEN = 200
+M.MAX_WIDGET_ID_LEN = 64
+local MAX_PIN_CARD_ROWS = 24
+
+function M.clamp_text(text: string, max_len: number): string
+	if #text <= max_len then
+		return text
+	end
+	if max_len <= 3 then
+		return string.sub(text, 1, max_len)
+	end
+	return string.sub(text, 1, max_len - 3) .. "..."
+end
+
+function M.widget_pin_row_id(entry_id: string, index: number): string
+	local direct = "pin:" .. entry_id
+	if #direct <= M.MAX_WIDGET_ID_LEN then
+		return direct
+	end
+	return "pin-i:" .. tostring(index)
+end
+
+function M.resolve_pin_from_row_id(resolved: { ResolvedPin }, row_id: string): ResolvedPin?
+	if string.sub(row_id, 1, 4) == "pin:" then
+		local target_id = string.sub(row_id, 5)
+		for _, item in resolved do
+			if item.pin_id == target_id then
+				return item
+			end
+		end
+	elseif string.sub(row_id, 1, 6) == "pin-i:" then
+		local idx = tonumber(string.sub(row_id, 7))
+		if idx ~= nil and resolved[idx] ~= nil then
+			return resolved[idx]
+		end
+	end
+	return nil
+end
+
+function M.format_pin_context(item: ResolvedPin, multi_host: boolean): string
+	local parts: { string } = {}
+	if multi_host then
+		table.insert(parts, item.host_name)
+	end
+	if item.session_name ~= "" then
+		table.insert(parts, item.session_name)
+	end
+	if item.is_offline then
+		local reason = if item.offline_state ~= nil then tostring(item.offline_state) else "offline"
+		table.insert(parts, "offline (" .. reason .. ")")
+	elseif item.tab == nil then
+		table.insert(parts, "not open")
+	elseif item.is_focused then
+		table.insert(parts, "active")
+	end
+	if #parts == 0 then
+		return item.host_name
+	end
+	return table.concat(parts, " · ")
+end
+
+function M.append_pinned_card_rows(
+	card: { WidgetCardRowView },
+	fp_parts: { string },
+	snapshot: Snapshot,
+	persisted: PersistedStateV1,
+	resolution: PinResolution,
+	reserved_trailing_rows: number
+)
+	local pinned_count = #resolution.resolved
+	if pinned_count == 0 then
+		return
+	end
+
+	local multi_host = #snapshot.hosts > 1
+	local header_text = if persisted.pinned_collapsed
+		then string.format("%d pinned (collapsed)", pinned_count)
+		else string.format("%d pinned", pinned_count)
+
+	table.insert(card, {
+		id = "pinned-header",
+		label = "Pinned",
+		text = M.clamp_text(header_text, M.MAX_WIDGET_TEXT_LEN),
+		tone = if persisted.pinned_collapsed then "muted" else "accent",
+		actions = {
+			{
+				id = "toggle_pinned_collapsed",
+				label = if persisted.pinned_collapsed then "Expand" else "Collapse",
+			},
+			{ id = "manage_pinned", label = "Manage" },
+		},
+	})
+
+	if persisted.pinned_collapsed then
+		return
+	end
+
+	-- Reserve space for optional overflow row + trailing footer within Tern's 32-row card cap.
+	local available = M.MAX_WIDGET_CARD_ROWS - #card - reserved_trailing_rows - 1
+	local max_rows = math.max(0, math.min(MAX_PIN_CARD_ROWS, available))
+	local shown = math.min(pinned_count, max_rows)
+
+	for i = 1, shown do
+		local item = resolution.resolved[i]
+		local row_id = M.widget_pin_row_id(item.pin_id, i)
+		local ctx_text = M.clamp_text(M.format_pin_context(item, multi_host), M.MAX_WIDGET_TEXT_LEN)
+		local label_text = M.clamp_text(item.display_label, M.MAX_WIDGET_TEXT_LEN)
+		local row_tone: string? = nil
+		local row_actions: { WidgetCardButtonView } = {}
+
+		if item.is_offline or item.tab == nil then
+			row_tone = "muted"
+			table.insert(row_actions, { id = "pin_unpin", label = "Unpin" })
+		else
+			if item.is_focused then
+				row_tone = "accent"
+			end
+			table.insert(row_actions, { id = "pin_jump", label = "Jump" })
+			if i > 1 then
+				table.insert(row_actions, { id = "pin_up", label = "Up" })
+			elseif pinned_count > 1 then
+				table.insert(row_actions, { id = "pin_down", label = "Down" })
+			end
+			table.insert(row_actions, { id = "pin_unpin", label = "Unpin" })
+		end
+
+		table.insert(card, {
+			id = row_id,
+			label = label_text,
+			text = ctx_text,
+			tone = row_tone,
+			actions = row_actions,
+		})
+		table.insert(
+			fp_parts,
+			table.concat({ row_id, label_text, ctx_text, row_tone or "", tostring(i) }, "\1")
+		)
+	end
+
+	if pinned_count > shown then
+		local hidden_count = pinned_count - shown
+		table.insert(card, {
+			id = "pinned-more",
+			label = "Pinned",
+			text = string.format("... %d more pinned", hidden_count),
+			tone = "muted",
+			actions = {
+				{ id = "manage_pinned", label = "View all..." },
+			},
+		})
+		table.insert(fp_parts, "more:" .. tostring(hidden_count))
+	end
+end
+
+function M.build_pinned_picker(
+	snapshot: Snapshot,
+	persisted: PersistedStateV1,
+	resolution: PinResolution
+): PickRequestProjection
+	local multi_host = #snapshot.hosts > 1
+	local items: { PickChoiceProjection } = {}
+
+	if #resolution.resolved == 0 then
+		table.insert(items, {
+			id = "noop:empty",
+			label = "No pinned tabs",
+			detail = "Use Pin current tab below or ctrl+alt+p to pin a tab",
+			group = "Pinned",
+			icon = "sidebar",
+		})
+	else
+		for _, item in resolution.resolved do
+			table.insert(items, {
+				id = "jump:" .. item.pin_id,
+				label = item.display_label,
+				detail = M.format_pin_context(item, multi_host),
+				group = "Pinned",
+				icon = if item.is_offline then "slash-circle" else "pin",
+				current = item.is_focused,
+			})
+		end
+	end
+
+	if resolution.focused_tab ~= nil then
+		local focused_pinned = resolution.focused_pin_index ~= nil
+		table.insert(items, {
+			id = "act:toggle_pin",
+			label = if focused_pinned then "Unpin current tab" else "Pin current tab",
+			detail = "ctrl+alt+p",
+			group = "Actions",
+			icon = "pin",
+		})
+		if focused_pinned then
+			if (resolution.focused_pin_index :: number) > 1 then
+				table.insert(items, {
+					id = "act:move_pinned_up",
+					label = "Move current pinned tab up",
+					detail = "ctrl+alt+k",
+					group = "Actions",
+					icon = "arrow-up",
+				})
+			end
+			if (resolution.focused_pin_index :: number) < #resolution.resolved then
+				table.insert(items, {
+					id = "act:move_pinned_down",
+					label = "Move current pinned tab down",
+					detail = "ctrl+alt+j",
+					group = "Actions",
+					icon = "arrow-down",
+				})
+			end
+		end
+	end
+
+	if #resolution.resolved > 0 then
+		table.insert(items, {
+			id = "act:toggle_pinned_collapsed",
+			label = if persisted.pinned_collapsed then "Expand Pinned" else "Collapse Pinned",
+			detail = "ctrl+alt+c",
+			group = "Actions",
+			icon = if persisted.pinned_collapsed then "eye" else "eye-off",
+		})
+		table.insert(items, {
+			id = "act:unpin_all",
+			label = string.format("Unpin all (%d)", #resolution.resolved),
+			detail = "ctrl+alt+u",
+			group = "Actions",
+			icon = "x",
+		})
+	end
+
+	table.insert(items, {
+		id = "act:toggle_layer2",
+		label = if persisted.layer2_enabled
+			then "Disable sidebar CSS shaping (Layer 2)"
+			else "Enable sidebar CSS shaping (Layer 2)",
+		detail = "ctrl+alt+l",
+		group = "Actions",
+		icon = "layers",
+	})
+
+	for _, item in resolution.resolved do
+		table.insert(items, {
+			id = "unpin:" .. item.pin_id,
+			label = "Unpin: " .. item.display_label,
+			detail = M.format_pin_context(item, multi_host),
+			group = "Unpin",
+			icon = "x",
+		})
+	end
+
+	return {
+		kind = "manage_pinned",
+		placeholder = "Jump to or manage pinned tabs...",
+		icon = "sidebar",
+		action = "select",
+		items = items,
+	}
+end
+
+function M.emit_jump_effects(effects: { Effect }, item: ResolvedPin, current_session_id: number?)
+	if item.is_offline or item.pane_id == nil or item.session_id == nil then
+		local status_word = if item.offline_state ~= nil then tostring(item.offline_state) else "offline"
+		table.insert(effects, {
+			kind = "toast",
+			level = "info",
+			text = string.format('Pinned tab "%s" is unavailable', item.display_label),
+			sub = if item.is_offline
+				then string.format("Host %s is %s; pin is retained until reconnect.", item.host_name, status_word)
+				else "Tab is not currently open in this window.",
+		})
+		return
+	end
+	if current_session_id ~= nil and item.session_id ~= current_session_id then
+		table.insert(effects, {
+			kind = "switch_session",
+			session_id = item.session_id,
+		})
+	end
+	table.insert(effects, {
+		kind = "focus_pane",
+		pane_id = item.pane_id,
+	})
+end
+
+return M

@@ -1,0 +1,7 @@
+/* Session Sidebar Layer 2 (sidebar-shape) — pinned collapsed */
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="201"]) {
+  display: none;
+}
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="8589934593"]) {
+  display: none;
+}
