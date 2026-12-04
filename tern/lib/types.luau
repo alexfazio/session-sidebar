@@ -143,6 +143,8 @@ export type CoreEvent =
 	| { kind: "session_ended", session: number, name: string, shown: boolean }
 	| { kind: "widget_action", row: string, act: string }
 	| { kind: "command", id: string }
+	| { kind: "override", id: string }
+	| { kind: "pick_result", pick_kind: string, choice_id: string? }
 
 -- Projected widget view matching Tern's WidgetView / WidgetCardRow limits.
 export type WidgetCardButtonView = {
@@ -168,6 +170,24 @@ export type WidgetViewProjection = {
 	card: { WidgetCardRowView }?,
 }
 
+-- Projected cx:pick item and request (executed asynchronously by the thin Tern adapter).
+export type PickChoiceProjection = {
+	id: string,
+	label: string,
+	detail: string?,
+	group: string?,
+	icon: string?,
+	current: boolean?,
+}
+
+export type PickRequestProjection = {
+	kind: string,
+	placeholder: string,
+	icon: string?,
+	action: string?,
+	items: { PickChoiceProjection },
+}
+
 -- High-level declarative effects executed by the thin Tern adapter.
 export type Effect =
 	{ kind: "toast", level: ToastLevel, text: string, sub: string? }
@@ -176,6 +196,7 @@ export type Effect =
 	| { kind: "focus_pane", pane_id: number }
 	| { kind: "close_pane", pane_id: number }
 	| { kind: "move_to_new_tab", pane_id: number, session_id: number }
+	| { kind: "pick", request: PickRequestProjection }
 
 export type CoreOutputs = {
 	widget: WidgetViewProjection,
@@ -185,6 +206,7 @@ export type CoreOutputs = {
 	sidebar_shape_css: string,
 	sidebar_shape_css_changed: boolean,
 	persisted_dirty: boolean,
+	override_handled: boolean,
 	effects: { Effect },
 }
 
