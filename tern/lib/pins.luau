@@ -250,9 +250,11 @@ function M.resolve(
 	end
 
 	-- Pass 2: exact (host_name, session_name, fallback_title, fallback_cwd, fallback_program).
+	-- Never match an explicitly named pin onto a tab with a different explicit tab.name.
 	for i, entry in pins do
 		if matched[i] == nil then
 			local key = entry.key
+			local wanted = normalize_tab_name(key.tab_name)
 			for _, live in live_tabs do
 				if not claimed[live.tab.id]
 					and live.host_name == key.host_name
@@ -261,9 +263,12 @@ function M.resolve(
 					and (live.tab.cwd or "") == key.fallback_cwd
 					and live.tab.program == key.fallback_program
 				then
-					matched[i] = live
-					claimed[live.tab.id] = true
-					break
+					local live_name = normalize_tab_name(live.tab.name)
+					if wanted == nil or live_name == nil or live_name == wanted then
+						matched[i] = live
+						claimed[live.tab.id] = true
+						break
+					end
 				end
 			end
 		end

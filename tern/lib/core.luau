@@ -1,6 +1,6 @@
 --!strict
 -- Pure SessionSidebarCore (zero tern.* or cx.* references).
--- Orchestrates Slice 2 status/marks/triage, Slice 3 pins/Layer 2 CSS, and Slice 4 view/filters/sort/stepping.
+-- Orchestrates Slice 2 status/marks/triage, Slice 3 pins/Layer 2 CSS, Slice 4 view/filters/sort/stepping, and Slice 6 tab ops.
 
 local css_marks = require("./css_marks")
 local css_shape = require("./css_shape")
@@ -10,6 +10,7 @@ local pins = require("./pins")
 local pins_ui = require("./pins_ui")
 local status = require("./status")
 local stepping = require("./stepping")
+local tab_ops = require("./tab_ops")
 local types = require("./types")
 local view_menu = require("./view_menu")
 local widget_view = require("./widget_view")
@@ -308,6 +309,12 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 				kind = "pick",
 				request = pins_ui.build_pinned_picker(snapshot, self._persisted, resolution),
 			})
+		elseif action_id == "move_tab_to_session" or action_id == "close_other_tabs" then
+			action_handled = true
+			if tab_ops.handle_command(action_id, snapshot, self._persisted, summary, resolution, effects) then
+				persisted_dirty = true
+				refresh_resolution()
+			end
 		elseif row_id ~= nil then
 			local target = pins_ui.resolve_pin_from_row_id(resolution.resolved, row_id)
 			if target ~= nil then
@@ -383,24 +390,24 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 				end
 			end
 		elseif event.pick_kind == "manage_pinned" and event.choice_id ~= nil then
-			local cid = event.choice_id
-			if string.sub(cid, 1, 5) == "jump:" then
-				local pin_id = string.sub(cid, 6)
-				for _, item in resolution.resolved do
-					if item.pin_id == pin_id then
-						action_handled = true
-						pins_ui.emit_jump_effects(effects, item, resolution.current_session_id)
-						break
-					end
-				end
-			elseif string.sub(cid, 1, 6) == "unpin:" then
+			local handled, dirty = pins_ui.handle_pick_choice(event.choice_id, self._persisted, resolution, effects, run_action)
+			if handled then
 				action_handled = true
-				if pins.unpin_by_id(self._persisted.pins, string.sub(cid, 7)) then
-					persisted_dirty = true
-					refresh_resolution()
-				end
-			elseif string.sub(cid, 1, 4) == "act:" then
-				run_action(string.sub(cid, 5), nil)
+			end
+			if dirty then
+				persisted_dirty = true
+				refresh_resolution()
+			end
+		elseif event.pick_kind == "move_tab_to_session" or event.pick_kind == "close_other_tabs_confirm" then
+			local handled, dirty, needs_refresh = tab_ops.handle_pick_result(event.pick_kind, event.choice_id, snapshot, self._persisted, summary, resolution, effects)
+			if handled then
+				action_handled = true
+			end
+			if dirty then
+				persisted_dirty = true
+			end
+			if needs_refresh then
+				refresh_resolution()
 			end
 		end
 	end

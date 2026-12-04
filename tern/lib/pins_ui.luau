@@ -315,4 +315,29 @@ function M.emit_jump_effects(effects: { Effect }, item: ResolvedPin, current_ses
 	})
 end
 
+function M.handle_pick_choice(
+	choice_id: string,
+	persisted: PersistedStateV1,
+	resolution: PinResolution,
+	effects: { Effect },
+	run_action: (action_id: string, row_id: string?) -> ()
+): (boolean, boolean)
+	if string.sub(choice_id, 1, 5) == "jump:" then
+		local pin_id = string.sub(choice_id, 6)
+		for _, item in resolution.resolved do
+			if item.pin_id == pin_id then
+				M.emit_jump_effects(effects, item, resolution.current_session_id)
+				return true, false
+			end
+		end
+		return false, false
+	elseif string.sub(choice_id, 1, 6) == "unpin:" then
+		return true, pins.unpin_by_id(persisted.pins, string.sub(choice_id, 7))
+	elseif string.sub(choice_id, 1, 4) == "act:" then
+		run_action(string.sub(choice_id, 5), nil)
+		return false, false
+	end
+	return false, false
+end
+
 return M

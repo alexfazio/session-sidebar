@@ -215,7 +215,10 @@ local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
 			elseif eff.kind == "close_pane" then
 				cx.layout:close(eff.pane_id)
 			elseif eff.kind == "move_to_new_tab" then
-				cx.layout:move_to_new_tab(eff.pane_id, eff.session_id)
+				local _new_tab, move_err = cx.layout:move_to_new_tab(eff.pane_id, eff.session_id)
+				if move_err ~= nil and move_err ~= "" then
+					cx:toast("error", "Could not move tab to session", move_err)
+				end
 			elseif eff.kind == "pick" then
 				local pick_kind = eff.request.kind
 				local opts = to_tern_pick_options(eff.request)
@@ -294,7 +297,7 @@ local function register_command(id: string, title: string, icon: string, default
 	end
 end
 
-register_command("setup_widget", "Session Sidebar: Setup widget", "sidebar", nil)
+register_command("setup_widget", "Session Sidebar: Setup widget", "sidebar", "ctrl+alt+e")
 
 -- Slice 2 (DEV-1534): Five-status triage & Mark seen / Dismiss.
 register_command("next_waiting", "Session Sidebar: Next waiting session", "arrow-down", "ctrl+alt+n")
@@ -308,7 +311,11 @@ register_command("move_pinned_down", "Session Sidebar: Move pinned down", "arrow
 register_command("toggle_pinned_collapsed", "Session Sidebar: Toggle Pinned collapsed", "sidebar", "ctrl+alt+c")
 register_command("unpin_all", "Session Sidebar: Unpin all", "x", "ctrl+alt+u")
 register_command("toggle_layer2", "Session Sidebar: Toggle sidebar CSS shaping", "layers", "ctrl+alt+l")
-register_command("manage_pinned", "Session Sidebar: Manage pinned tabs", "pin", nil)
+register_command("manage_pinned", "Session Sidebar: Manage pinned tabs", "pin", "ctrl+alt+o")
+
+-- Slice 6 (DEV-1537): Lossless 1-pane Move tab to session and safe Close other tabs in session.
+register_command("move_tab_to_session", "Session Sidebar: Move tab to session…", "arrow-right", "ctrl+alt+r")
+register_command("close_other_tabs", "Session Sidebar: Close other tabs in session", "x", "ctrl+alt+w")
 
 -- Slice 4 (DEV-1536): Unified View/Filter menu & Status filter (collision-free default chords).
 register_command("view_filter_menu", "Session Sidebar: Open View / Filter menu", "sidebar", "ctrl+alt+v")
