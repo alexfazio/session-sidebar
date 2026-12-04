@@ -252,5 +252,8 @@ done
 
 echo "Tern E2E passed (manifest, #widgetbar, onboarding one-shot, kv.json [], setup_widget, reload, zero log warnings)."
 
+# Run Slice 2 (DEV-1534) Five-status triage, marks CSS, and #widgetbar actions E2E
+"$ROOT_DIR/scripts/e2e_status.sh"
+
 # Run Slice 3 (DEV-1535) Pinned sessions + Layer 2 CSS lifting + kill-switch E2E
 "$ROOT_DIR/scripts/e2e_pins.sh"

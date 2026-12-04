@@ -21,6 +21,15 @@ type PickRequestProjection = types.PickRequestProjection
 local WIDGET_ID = "sidebar"
 local RECONCILE_INTERVAL_MS = 250
 
+-- Anchor Unix epoch ms to Tern's monotonic clock so state_changed_epoch_ms survives
+-- restarts while advancing smoothly with Tern's virtual/monotonic timer clock.
+local boot_epoch_ms = os.time() * 1000
+local boot_mono_ms = tern.now()
+
+local function now_epoch_ms(): number
+	return math.floor(boot_epoch_ms + (tern.now() - boot_mono_ms))
+end
+
 local function array_tag(t: any): any
 	return tern.json.array(t)
 end
@@ -158,7 +167,7 @@ local function snapshot_from_cx(cx: WindowCx): Snapshot
 	end
 
 	return {
-		now_ms = tern.now(),
+		now_ms = now_epoch_ms(),
 		hosts = hosts,
 		sessions = sessions,
 		tabs = tabs,
@@ -286,6 +295,11 @@ local function register_command(id: string, title: string, icon: string, default
 end
 
 register_command("setup_widget", "Session Sidebar: Setup widget", "sidebar", nil)
+
+-- Slice 2 (DEV-1534): Five-status triage & Mark seen / Dismiss.
+register_command("next_waiting", "Session Sidebar: Next waiting session", "arrow-down", "ctrl+alt+n")
+register_command("previous_waiting", "Session Sidebar: Previous waiting session", "arrow-up", "ctrl+alt+b")
+register_command("mark_seen", "Session Sidebar: Mark seen / Dismiss", "check", "ctrl+alt+m")
 
 -- Slice 3 (DEV-1535): Pinned sessions, manual ordering, collapse, unpin all, Layer 2 kill-switch, and Layer 1 picker.
 register_command("toggle_pin", "Session Sidebar: Pin / Unpin current tab", "pin", "ctrl+alt+p")
