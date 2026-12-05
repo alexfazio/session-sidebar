@@ -1,0 +1,17 @@
+# Interactive HTML Reference Mockup
+
+This directory archives the finalized interactive HTML reference design and its 16-flow Puppeteer regression suite for Session Sidebar.
+
+## Files
+
+- `session-sidebar-mockup.html`: Standalone interactive HTML reference prototype (includes canned conversation-pane simulation scaffolding).
+- `interaction-test-flows.js`: The 16 interaction test flows (`initial`, `navPin`, `agent`, `filters`, `search`, `keysMenu`, `drag`, `views`, `chrome`, `resize`, `rename`, `activity`, `sort`, `icons`, `grouping`, `pinOnce`).
+- `test_flows.js`: Headless Chrome Puppeteer runner executing all 16 flows.
+
+## Running the 16-flow suite
+
+```sh
+./scripts/test_mockup.sh
+```
+
+Set `CHROME_PATH` (path to Chrome/Chromium) and `NODE_PATH` (directory containing `puppeteer-core` or `puppeteer`) if not installed on the default paths.

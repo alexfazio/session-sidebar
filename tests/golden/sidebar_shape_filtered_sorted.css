@@ -1,0 +1,47 @@
+/* Session Sidebar Layer 2 (sidebar-shape) */
+aside#sidebar nav.tn-vt {
+  display: flex;
+  flex-direction: column;
+}
+aside#sidebar nav.tn-vt::before {
+  content: "PINNED";
+  order: -10000;
+  display: block;
+  padding: 4px 10px 2px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--t3);
+}
+aside#sidebar nav.tn-vt > div.nav-group,
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items,
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div {
+  display: contents;
+}
+aside#sidebar nav.tn-vt > div.nav-group.collapsed > div.nav-items > div > button.nav-row {
+  display: none;
+}
+aside#sidebar nav.tn-vt > :nth-child(1),
+aside#sidebar nav.tn-vt > :nth-child(1) > button:first-child {
+  order: 1000;
+}
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="101"]) {
+  display: flex;
+  order: -9000;
+  box-shadow: inset 2px 0 0 var(--accent);
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+  margin-bottom: 6px;
+}
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="103"]) {
+  display: none;
+}
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="104"]) {
+  order: 1001;
+  opacity: 0.78;
+  outline: 1px dashed var(--t4);
+  outline-offset: -1px;
+}
+aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="102"]) {
+  order: 1002;
+}
