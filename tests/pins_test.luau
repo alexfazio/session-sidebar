@@ -783,6 +783,255 @@ local cases: { harness.TestCase } = {
 			harness.assert_deep_eq(out_wg_jump.effects[2], { kind = "focus_pane", pane_id = 101 }, "widget focuses pane")
 		end,
 	},
+	{
+		-- Catches user-visible bug: renaming a session orphans its pinned tabs (dropping CSS lifting
+		-- and leaving stale session_name in tern.kv so restart loses the pin).
+		name = "renaming a session keeps its pinned tabs bound, lifted in CSS, and updated in tern.kv",
+		fn = function()
+			local tjson = harness.new_tern_json()
+			local snap = make_multi_session_snapshot()
+			local instance = core.new({ schema = 1, onboarding_shown = true })
+			instance:handle(snap, { kind = "window_start" })
+
+			-- Pin focused Beta-2 (session id 20, name "Beta", pane 201)
+			local pin_out = instance:handle(snap, { kind = "command", id = "toggle_pin" })
+			harness.assert_eq(pin_out.persisted_dirty, true, "pinning Beta-2 marks persisted dirty")
+			harness.assert_eq(instance:get_persisted_state().pins[1].key.session_name, "Beta", "initial pin stores Beta")
+			harness.assert_true(
+				string.find(pin_out.sidebar_shape_css, 'data-pane="201"', 1, true) ~= nil,
+				"Beta-2 lifted in sidebar-shape CSS before session rename"
+			)
+
+			-- Rename session 20 from "Beta" to "Production" (same session_id = 20, same tab_id = 2001)
+			local renamed_snap = make_multi_session_snapshot()
+			renamed_snap.sessions[2].name = "Production"
+			local rec_out = instance:handle(renamed_snap, { kind = "reconcile" })
+
+			harness.assert_eq(rec_out.persisted_dirty, true, "session rename updates composite pin key in tern.kv")
+			local saved = instance:get_persisted_state(tjson.array_tag)
+			harness.assert_eq(#saved.pins, 1, "pin count stays 1 after session rename")
+			harness.assert_eq(saved.pins[1].key.session_name, "Production", "persisted pin session_name updated to Production")
+			harness.assert_true(
+				string.find(rec_out.sidebar_shape_css, 'data-pane="201"', 1, true) ~= nil,
+				"pinned tab stays lifted in sidebar-shape CSS after session rename"
+			)
+
+			-- Widget pin_jump still resolves the live tab (not treated as "not open")
+			local jump_snap = with_focus(renamed_snap, 100)
+			jump_snap.sessions[1].current = true
+			jump_snap.sessions[2].current = false
+			local jump_out = instance:handle(jump_snap, { kind = "widget_action", row = "pin:pin-1", act = "pin_jump" })
+			harness.assert_deep_eq(
+				jump_out.effects,
+				{
+					{ kind = "switch_session", session_id = 20 },
+					{ kind = "focus_pane", pane_id = 201 },
+				},
+				"renamed session pin stays bound to live tab for widget jump"
+			)
+
+			-- Restart with new slot IDs still matches under renamed session "Production"
+			local encoded = tjson.encode(saved)
+			local restart_snap = make_multi_session_snapshot()
+			restart_snap.sessions[2].id = 99
+			restart_snap.sessions[2].name = "Production"
+			restart_snap.tabs[3].session = 99
+			restart_snap.tabs[3].id = 9000
+			restart_snap.tabs[3].pane = 9200
+			restart_snap.tabs[4].session = 99
+			restart_snap.tabs[4].id = 9001
+			restart_snap.tabs[4].pane = 9201
+			restart_snap.panes[3].tab = 9000
+			restart_snap.panes[3].pane = 9200
+			restart_snap.panes[4].tab = 9001
+			restart_snap.panes[4].pane = 9201
+			restart_snap.focused_pane = 9201
+
+			local restarted = core.new(tjson.decode(encoded))
+			local restart_out = restarted:handle(restart_snap, { kind = "window_start" })
+			harness.assert_true(
+				string.find(restart_out.sidebar_shape_css, 'data-pane="9201"', 1, true) ~= nil,
+				"renamed session pin survives restart with new slot IDs"
+			)
+		end,
+	},
+	{
+		-- Catches user-visible bug: pinned tab names with multi-byte UTF-8 or newlines corrupt widget rows,
+		-- attention overflow lacks a View all… button into Activity view, or mixed attention+pinned cards
+		-- miscalculate the 32-row boundary (hiding fitting pins or exceeding Tern's 32-row cap).
+		name = "sanitizes UTF-8 and newline pinned widget rows, exposes attention overflow View all…, and honors exact 32-row boundary",
+		fn = function()
+			local function build_mixed_workspace(waiting_count: number, pin_count: number, layer2_enabled: boolean)
+				local tabs: { TabSnapshot } = {}
+				local panes: { PaneSnapshot } = {}
+				local agents: { types.AgentSnapshot } = {}
+				local pane_ids: { number } = {}
+				local saved_pins: { types.PinEntry } = {}
+
+				for i = 1, waiting_count do
+					local pid = 1000 + i
+					table.insert(pane_ids, pid)
+					table.insert(tabs, {
+						id = i,
+						session = 10,
+						position = i,
+						pane = pid,
+						name = "Wait-" .. tostring(i),
+						cwd = "/repo",
+						program = "omp",
+						title = "omp",
+						panes = 1,
+						busy = false,
+					})
+					table.insert(panes, {
+						pane = pid,
+						tab = i,
+						title = "omp",
+						cwd = "/repo",
+						program = "omp",
+						busy = false,
+						kind = "agent",
+						focused = (i == 1),
+						alert = false,
+					})
+					table.insert(agents, {
+						pane = pid,
+						command = "omp",
+						cwd = "/repo",
+						state = "waiting_input",
+						last_message = "Need input " .. tostring(i),
+					})
+				end
+
+				for p = 1, pin_count do
+					local tid = waiting_count + p
+					local pid = 5000 + p
+					local name = if p == 1
+						then "🚀\n\t" .. string.rep("🔥", 60)
+						else "Pin-" .. tostring(p)
+					table.insert(pane_ids, pid)
+					table.insert(tabs, {
+						id = tid,
+						session = 10,
+						position = tid,
+						pane = pid,
+						name = name,
+						cwd = "/repo",
+						program = "zsh",
+						title = name,
+						panes = 1,
+						busy = false,
+					})
+					table.insert(panes, {
+						pane = pid,
+						tab = tid,
+						title = name,
+						cwd = "/repo",
+						program = "zsh",
+						busy = false,
+						kind = "terminal",
+						focused = false,
+						alert = false,
+					})
+					table.insert(saved_pins, {
+						id = "pin-" .. tostring(p),
+						key = {
+							host_name = "local",
+							session_name = "Work",
+							tab_name = name,
+							fallback_title = name,
+							fallback_cwd = "/repo",
+							fallback_program = "zsh",
+						},
+					})
+				end
+
+				local snap: Snapshot = {
+					now_ms = 1700000000000,
+					hosts = {
+						{
+							id = 1,
+							name = "local",
+							kind = "local",
+							state = "connected",
+							current = true,
+							sessions = { 10 },
+							panes = pane_ids,
+						},
+					},
+					sessions = {
+						{ id = 10, name = "Work", host = 1, current = true, locked = false, tabs = #tabs },
+					},
+					tabs = tabs,
+					panes = panes,
+					agents = agents,
+					focused_pane = 1001,
+				}
+				local inst = core.new({
+					schema = 1,
+					onboarding_shown = true,
+					layer2_enabled = layer2_enabled,
+					pins = saved_pins,
+				})
+				local out = inst:handle(snap, { kind = "window_start" })
+				return inst, snap, out.widget.card :: { WidgetCardRowView }
+			end
+
+			local function assert_valid_card(card: { WidgetCardRowView }, label: string)
+				harness.assert_true(#card <= 32, label .. ": card must be <= 32 rows (got " .. tostring(#card) .. ")")
+				for idx, row in card do
+					harness.assert_true(#row.text <= 200, label .. ": row.text <= 200 bytes at " .. tostring(idx))
+					harness.assert_true(utf8.len(row.text) ~= nil, label .. ": row.text valid UTF-8 at " .. tostring(idx))
+					harness.assert_true(string.find(row.text, "[\r\n\t]") == nil, label .. ": row.text has no control whitespace")
+					if row.label ~= nil then
+						harness.assert_true(#row.label <= 200, label .. ": row.label <= 200 bytes at " .. tostring(idx))
+						harness.assert_true(utf8.len(row.label) ~= nil, label .. ": row.label valid UTF-8 at " .. tostring(idx))
+						harness.assert_true(string.find(row.label, "[\r\n\t]") == nil, label .. ": row.label has no control whitespace")
+					end
+				end
+			end
+
+			-- 1. Exact boundary: 25 waiting tabs + 9 pins -> remaining == 9 after pinned-header -> all 9 pins fit with NO pinned-more row, total == 32!
+			local inst_fit, snap_fit, card_fit = build_mixed_workspace(25, 9, true)
+			assert_valid_card(card_fit, "25 waiting + 9 pins (layer2 on)")
+			harness.assert_eq(#card_fit, 32, "25 waiting + 9 pins fills exact 32-row card")
+			local saw_pin_more_fit = false
+			local saw_attn_view_all = false
+			for _, row in card_fit do
+				if row.id == "pinned-more" then
+					saw_pin_more_fit = true
+				end
+				if row.id == "overflow" and row.actions ~= nil then
+					for _, btn in row.actions do
+						if btn.id == "toggle_activity" and btn.label == "View all…" then
+							saw_attn_view_all = true
+						end
+					end
+				end
+			end
+			harness.assert_eq(saw_pin_more_fit, false, "all 9 pins fit directly with no unnecessary pinned-more row")
+			harness.assert_eq(saw_attn_view_all, true, "attention overflow row exposes View all… button opening Activity view")
+
+			-- Clicking attention overflow View all… opens Activity view picker
+			local act_out = inst_fit:handle(snap_fit, { kind = "widget_action", row = "overflow", act = "toggle_activity" })
+			harness.assert_eq(act_out.action_handled, true, "overflow View all… widget_action handled")
+			harness.assert_eq(act_out.effects[1].kind, "pick", "overflow View all… emits pick effect")
+
+			-- 2. Overflow boundary with both Layer 2 ON and OFF (25 waiting + 12 pins -> pinned-more shown, <= 32 rows, valid UTF-8)
+			local _, _, card_over_on = build_mixed_workspace(25, 12, true)
+			assert_valid_card(card_over_on, "25 waiting + 12 pins (layer2 on)")
+			harness.assert_eq(#card_over_on, 32, "25 waiting + 12 pins caps at exact 32 rows (layer2 on)")
+
+			local _, _, card_over_off = build_mixed_workspace(25, 12, false)
+			assert_valid_card(card_over_off, "25 waiting + 12 pins (layer2 off)")
+			harness.assert_eq(#card_over_off, 32, "25 waiting + 12 pins caps at exact 32 rows (layer2 off)")
+
+			-- 3. Single-pin boundary with 30 waiting tabs + 1 pin -> fits directly with <= 32 rows
+			local _, _, card_one = build_mixed_workspace(30, 1, false)
+			assert_valid_card(card_one, "30 waiting + 1 pin (layer2 off)")
+			harness.assert_eq(#card_one, 32, "30 waiting + 1 pin fills exact 32 rows")
+		end,
+	},
 }
 
 return cases

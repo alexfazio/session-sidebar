@@ -246,25 +246,25 @@ KEEP_PANE_ID="$(tern ctl --control "$CTL" state | node -e 'console.log(JSON.pars
 tern ctl --control "$CTL" plugins run plugin.session-sidebar.toggle_pin >/dev/null
 sleep 0.3
 
-tern ctl --control "$CTL" tab new >/dev/null
-sleep 0.35
-tern ctl --control "$CTL" rename "MoveMe" >/dev/null
-MOVE_PANE_ID="$(tern ctl --control "$CTL" state | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).focused.id)')"
-tern ctl --control "$CTL" plugins run plugin.e2e-audit.write_marker >/dev/null
+ctl tab new >/dev/null
+ctl ready >/dev/null
+ctl rename "MoveMe" >/dev/null
+MOVE_PANE_ID="$(ctl state | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).focused.id)')"
+ctl plugins run plugin.e2e-audit.write_marker >/dev/null
 sleep 0.4
-tern ctl --control "$CTL" plugins run plugin.session-sidebar.toggle_pin >/dev/null
+ctl plugins run plugin.session-sidebar.toggle_pin >/dev/null
 sleep 0.3
 
-tern ctl --control "$CTL" session new "Beta" >/dev/null
-sleep 0.35
-tern ctl --control "$CTL" rename "BetaHome" >/dev/null
+ctl session new "Beta" >/dev/null
+ctl ready >/dev/null
+ctl rename "BetaHome" >/dev/null
 sleep 0.3
 
 # Switch back to Default -> MoveMe (tab 2) and invoke Move tab to session...
-tern ctl --control "$CTL" session switch "Default" >/dev/null
-sleep 0.25
-tern ctl --control "$CTL" tab 2 >/dev/null
-sleep 0.25
+ctl session switch "Default" >/dev/null
+ctl ready >/dev/null
+ctl tab 2 >/dev/null
+ctl ready >/dev/null
 
 tern ctl --control "$CTL" plugins run plugin.session-sidebar.move_tab_to_session >/dev/null
 sleep 0.35
@@ -330,7 +330,7 @@ if (!(y(rows.nodes, "KeepAlpha") < y(rows.nodes, "MoveMe") && y(rows.nodes, "Mov
 # 3. Multi-pane (2-pane split) tab refusal toast without mutating split layout.
 echo "[e2e-tab-ops] 3. Verifying 2-pane split tab refusal toast without mutating split layout..."
 ctl tab new >/dev/null
-sleep 0.35
+ctl ready >/dev/null
 ctl rename "SplitTab" >/dev/null
 SPLIT_PANE_1="$(ctl state | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).focused.id)')"
 split_right_ready 2 "$SPLIT_PANE_1"
@@ -361,23 +361,23 @@ if (!toastText.includes("move_pane_to_session")) {
 
 # 4. Safe Close other tabs in session: immediate close for idle/other siblings + pin pruning + active tab focus preserved.
 echo "[e2e-tab-ops] 4. Verifying close_other_tabs closes idle siblings immediately, prunes closed pins, and preserves focus..."
-tern ctl --control "$CTL" session switch "Default" >/dev/null
-sleep 0.25
-tern ctl --control "$CTL" tab new >/dev/null
-sleep 0.35
-tern ctl --control "$CTL" rename "IdleSib1" >/dev/null
-tern ctl --control "$CTL" plugins run plugin.session-sidebar.toggle_pin >/dev/null
+ctl session switch "Default" >/dev/null
+ctl ready >/dev/null
+ctl tab new >/dev/null
+ctl ready >/dev/null
+ctl rename "IdleSib1" >/dev/null
+ctl plugins run plugin.session-sidebar.toggle_pin >/dev/null
 sleep 0.25
 
-tern ctl --control "$CTL" tab new >/dev/null
-sleep 0.35
-tern ctl --control "$CTL" rename "IdleSib2" >/dev/null
+ctl tab new >/dev/null
+ctl ready >/dev/null
+ctl rename "IdleSib2" >/dev/null
 sleep 0.25
 
 # Focus KeepAlpha (tab 1 in Default) and close idle siblings
-tern ctl --control "$CTL" tab 1 >/dev/null
-sleep 0.3
-tern ctl --control "$CTL" plugins run plugin.session-sidebar.close_other_tabs >/dev/null
+ctl tab 1 >/dev/null
+ctl ready >/dev/null
+ctl plugins run plugin.session-sidebar.close_other_tabs >/dev/null
 sleep 0.45
 
 STATE_IDLE_CLOSE="$(tern ctl --control "$CTL" state)"
@@ -409,9 +409,9 @@ if (names.length !== 2 || names[0] !== "KeepAlpha" || names[1] !== "MoveMe") {
 
 # 5. Safe Close other tabs with active/waiting sibling -> 2-option cx:pick confirmation, Escape cancel, Confirm without double-prompt.
 echo "[e2e-tab-ops] 5. Verifying close_other_tabs 2-option cx:pick confirmation on waiting sibling (Esc cancel + Confirm)..."
-tern ctl --control "$CTL" tab new >/dev/null
-sleep 0.35
-tern ctl --control "$CTL" rename "WaitingSib" >/dev/null
+ctl tab new >/dev/null
+ctl ready >/dev/null
+ctl rename "WaitingSib" >/dev/null
 tern ctl --control "$CTL" alert waiting NeedsApproval >/dev/null
 sleep 0.3
 tern ctl --control "$CTL" tab 1 >/dev/null

@@ -1,5 +1,5 @@
 --!strict
--- Seam 2 black-box tests for Slice 6 (DEV-1537):
+-- Seam 2 black-box tests for tab operations:
 -- Lossless 1-pane Move tab to session (same-host filtering, pin & state-key migration,
 -- multi-pane refusal toast) and safe Close other tabs in session (idle/other immediate close,
 -- active/unseen 2-option cx:pick confirmation, cancellation, and closed-pin pruning).

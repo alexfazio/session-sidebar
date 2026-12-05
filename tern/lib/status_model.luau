@@ -231,22 +231,45 @@ function M.resolve_tab_key(index: SnapshotIndex, tab: TabSnapshot): (CompositeTa
 	return composite, M.storage_key_for_composite(composite), session_name, host_name, host_online
 end
 
+function M.pane_failure_signature(pane: PaneSnapshot, agent: AgentSnapshot?): string?
+	local parts: { string } = {}
+	if agent ~= nil then
+		if agent.delivery_error ~= nil and agent.delivery_error ~= "" then
+			table.insert(parts, "d:" .. agent.delivery_error)
+		end
+		if pane.error ~= nil and pane.error ~= "" then
+			table.insert(parts, "e:" .. pane.error)
+		end
+		if agent.state == "exited" and pane.exited ~= nil and pane.exited ~= 0 then
+			table.insert(parts, "x:" .. tostring(pane.exited))
+		end
+	else
+		if pane.error ~= nil and pane.error ~= "" then
+			table.insert(parts, "e:" .. pane.error)
+		end
+		if pane.exited ~= nil and pane.exited ~= 0 then
+			table.insert(parts, "x:" .. tostring(pane.exited))
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return table.concat(parts, "\0")
+end
+
 function M.derive_pane_status(
 	pane: PaneSnapshot,
 	agent: AgentSnapshot?,
 	pane_unseen: UnseenStatus?,
-	alert_dismissed: boolean
+	alert_dismissed: boolean,
+	failed_dismissed: boolean
 ): StatusKey
+	local has_err_fail = (M.pane_failure_signature(pane, agent) ~= nil)
 	if agent ~= nil then
 		if agent.state == "waiting_input" then
 			return "needs"
 		end
-		if
-			(agent.delivery_error ~= nil and agent.delivery_error ~= "")
-			or (pane.error ~= nil and pane.error ~= "")
-			or pane_unseen == "failed"
-			or (agent.state == "exited" and pane.exited ~= nil and pane.exited ~= 0)
-		then
+		if pane_unseen == "failed" or (has_err_fail and not failed_dismissed) then
 			return "failed"
 		end
 		if pane_unseen == "done" then
@@ -261,7 +284,7 @@ function M.derive_pane_status(
 	if pane.alert == true and not alert_dismissed then
 		return "needs"
 	end
-	if (pane.error ~= nil and pane.error ~= "") or (pane.exited ~= nil and pane.exited ~= 0) then
+	if pane_unseen == "failed" or (has_err_fail and not failed_dismissed) then
 		return "failed"
 	end
 	if pane.busy == true then
@@ -277,7 +300,8 @@ function M.aggregate_tab_panes(
 	pane_unseen_map: { [number]: UnseenStatus },
 	known_agent_panes: { [number]: boolean },
 	dismissed_alert_panes: { [number]: boolean },
-	dismissed_waiting_panes: { [number]: boolean }
+	dismissed_waiting_panes: { [number]: boolean },
+	dismissed_failed_sig: { [number]: string }
 ): TabAggregation
 	local best_status: StatusKey = "other"
 	local best_rank = 7
@@ -294,12 +318,14 @@ function M.aggregate_tab_panes(
 	for _, p in tab_panes do
 		local agent = agent_by_pane[p.pane]
 		local alert_dismissed = dismissed_alert_panes[p.pane] == true
+		local live_sig = M.pane_failure_signature(p, agent)
+		local failed_dismissed = (live_sig ~= nil and dismissed_failed_sig[p.pane] == live_sig)
 		local raw_unseen = pane_unseen_map[p.pane]
 		local p_unseen: UnseenStatus? = if raw_unseen == "failed"
 			then "failed"
 			elseif raw_unseen == "done" then "done"
 			else nil
-		local p_status: StatusKey = M.derive_pane_status(p, agent, p_unseen, alert_dismissed)
+		local p_status: StatusKey = M.derive_pane_status(p, agent, p_unseen, alert_dismissed, failed_dismissed)
 		local p_rank = M.urgency_rank(p_status)
 
 		pane_statuses[p.pane] = p_status
@@ -332,12 +358,12 @@ function M.aggregate_tab_panes(
 
 		local candidate_detail: string? = nil
 		if agent ~= nil then
-			if agent.delivery_error ~= nil and agent.delivery_error ~= "" then
+			if not failed_dismissed and agent.delivery_error ~= nil and agent.delivery_error ~= "" then
 				candidate_detail = agent.delivery_error
 			elseif agent.last_message ~= nil and agent.last_message ~= "" then
 				candidate_detail = agent.last_message
 			end
-		elseif p.error ~= nil and p.error ~= "" then
+		elseif not failed_dismissed and p.error ~= nil and p.error ~= "" then
 			candidate_detail = p.error
 		end
 		if candidate_detail ~= nil and p_rank < detail_rank then
@@ -358,71 +384,6 @@ function M.aggregate_tab_panes(
 		has_dismissible_alert = has_dismissible_alert,
 		has_active_undismissed_waiting = has_active_undismissed_waiting,
 	}
-end
-
-function M.sort_oldest_first(list: { DerivedTabStatus }, sort_meta: { [number]: SortMeta })
-	table.sort(list, function(a: DerivedTabStatus, b: DerivedTabStatus): boolean
-		local ra = M.urgency_rank(a.status)
-		local rb = M.urgency_rank(b.status)
-		if ra ~= rb then
-			return ra < rb
-		end
-		local ta = a.state_changed_epoch_ms
-		local tb = b.state_changed_epoch_ms
-		if ta ~= nil and tb ~= nil and ta ~= tb then
-			return ta < tb
-		elseif ta ~= nil and tb == nil then
-			return true
-		elseif ta == nil and tb ~= nil then
-			return false
-		end
-		local ma = sort_meta[a.tab_id]
-		local mb = sort_meta[b.tab_id]
-		if ma.host_idx ~= mb.host_idx then
-			return ma.host_idx < mb.host_idx
-		end
-		if ma.session_idx ~= mb.session_idx then
-			return ma.session_idx < mb.session_idx
-		end
-		if ma.pos ~= mb.pos then
-			return ma.pos < mb.pos
-		end
-		return a.tab_id < b.tab_id
-	end)
-end
-
-function M.pick_waiting_target(
-	summary: StatusSummary,
-	focused_tab_id: number?,
-	direction: "next" | "previous"
-): DerivedTabStatus?
-	local queue = summary.waiting_queue
-	local count = #queue
-	if count == 0 then
-		return nil
-	end
-
-	local current_idx: number? = nil
-	if focused_tab_id ~= nil then
-		for idx, item in queue do
-			if item.tab_id == focused_tab_id then
-				current_idx = idx
-				break
-			end
-		end
-	end
-
-	if direction == "next" then
-		if current_idx == nil then
-			return queue[1]
-		end
-		return queue[(current_idx % count) + 1]
-	else
-		if current_idx == nil then
-			return queue[count]
-		end
-		return queue[((current_idx - 2) % count) + 1]
-	end
 end
 
 function M.tab_panes_or_fallback(index: SnapshotIndex, tab: TabSnapshot, focused_pane: number?): { PaneSnapshot }

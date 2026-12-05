@@ -85,7 +85,8 @@ local function build_live_candidate(
 	is_pinned: boolean,
 	is_offline: boolean,
 	pin_item: ResolvedPin?,
-	group_name: string
+	group_name: string,
+	show_host: boolean
 ): SearchCandidate
 	local tab_panes = status_model.tab_panes_or_fallback(index, tab, nil)
 	local tab_terms: { string } = {}
@@ -135,7 +136,9 @@ local function build_live_candidate(
 
 	add_label_token(derived.display_name)
 	add_label_token(derived.session_name)
-	add_label_token(derived.host_name)
+	if show_host then
+		add_label_token(derived.host_name)
+	end
 
 	local extra_programs: { string } = {}
 	for _, tok in program_terms do
@@ -257,6 +260,7 @@ local function collect_candidates(
 	eval: FilterEvaluation
 ): { SearchCandidate }
 	local index = status_model.index_snapshot(snapshot)
+	local show_host = #snapshot.hosts > 1
 	local candidates: { SearchCandidate } = {}
 
 	-- 1. Matching Pinned rows first (one row only, obeying active Host/Status filters).
@@ -267,7 +271,7 @@ local function collect_candidates(
 			if derived ~= nil then
 				table.insert(
 					candidates,
-					build_live_candidate(index, pin.tab, derived, snapshot.now_ms, true, pin.is_offline, pin, "Pinned")
+					build_live_candidate(index, pin.tab, derived, snapshot.now_ms, true, pin.is_offline, pin, "Pinned", show_host)
 				)
 			else
 				table.insert(candidates, build_offline_pin_candidate(pin))
@@ -284,7 +288,7 @@ local function collect_candidates(
 				if not ft.exempt then
 					table.insert(
 						candidates,
-						build_live_candidate(index, ft.tab, ft.derived, snapshot.now_ms, false, false, nil, "Sessions")
+						build_live_candidate(index, ft.tab, ft.derived, snapshot.now_ms, false, false, nil, "Sessions", show_host)
 					)
 				end
 			end
@@ -298,7 +302,7 @@ local function collect_candidates(
 				if not ft.exempt then
 					table.insert(
 						candidates,
-						build_live_candidate(index, ft.tab, ft.derived, snapshot.now_ms, false, true, nil, "Offline hosts")
+						build_live_candidate(index, ft.tab, ft.derived, snapshot.now_ms, false, true, nil, "Offline hosts", show_host)
 					)
 				end
 			end

@@ -29,7 +29,19 @@ function M.clamp_text(text: string, max_len: number): string
 	if max_len <= 3 then
 		return string.sub(text, 1, max_len)
 	end
-	return string.sub(text, 1, max_len - 3) .. "..."
+	local cutoff = max_len - 3
+	while cutoff > 0 do
+		local b = string.byte(text, cutoff + 1)
+		if b ~= nil and b >= 128 and b < 192 then
+			cutoff -= 1
+		else
+			break
+		end
+	end
+	if cutoff <= 0 then
+		return "..."
+	end
+	return string.sub(text, 1, cutoff) .. "..."
 end
 
 function M.widget_pin_row_id(entry_id: string, index: number): string
@@ -81,7 +93,6 @@ end
 
 function M.append_pinned_card_rows(
 	card: { WidgetCardRowView },
-	fp_parts: { string },
 	snapshot: Snapshot,
 	persisted: PersistedStateV1,
 	resolution: PinResolution,
@@ -91,6 +102,9 @@ function M.append_pinned_card_rows(
 )
 	local total_pinned = #resolution.resolved
 	if total_pinned == 0 then
+		return
+	end
+	if M.MAX_WIDGET_CARD_ROWS - #card - reserved_trailing_rows <= 0 then
 		return
 	end
 
@@ -111,7 +125,7 @@ function M.append_pinned_card_rows(
 
 	table.insert(card, {
 		id = "pinned-header",
-		text = M.clamp_text(header_text, M.MAX_WIDGET_TEXT_LEN),
+		text = header_text,
 		tone = if persisted.pinned_collapsed or visible_count == 0 then "muted" else "accent",
 		actions = {
 			{
@@ -130,20 +144,25 @@ function M.append_pinned_card_rows(
 		return
 	end
 
-	-- Reserve space for optional overflow row + trailing footer within Tern's 32-row card cap.
-	local available = M.MAX_WIDGET_CARD_ROWS - #card - reserved_trailing_rows - 1
-	local max_rows = math.max(0, math.min(MAX_PIN_CARD_ROWS, available))
-	local shown = math.min(visible_count, max_rows)
+	local remaining = M.MAX_WIDGET_CARD_ROWS - #card - reserved_trailing_rows
+	if remaining <= 0 then
+		return
+	end
+	local shown: number
+	if visible_count <= math.min(MAX_PIN_CARD_ROWS, remaining) then
+		shown = visible_count
+	else
+		shown = math.max(0, math.min(MAX_PIN_CARD_ROWS, remaining - 1))
+	end
 
 	for i = 1, shown do
 		local item = display_pins[i]
 		local row_id = M.widget_pin_row_id(item.pin_id, item.index)
-		local label_text = M.clamp_text(item.display_label, M.MAX_WIDGET_TEXT_LEN)
 		local ctx_text: string
 		if item.is_offline or item.tab == nil then
-			ctx_text = M.clamp_text(M.format_pin_context(item, multi_host), M.MAX_WIDGET_TEXT_LEN)
+			ctx_text = M.format_pin_context(item, multi_host)
 		elseif multi_host then
-			ctx_text = M.clamp_text(item.host_name, M.MAX_WIDGET_TEXT_LEN)
+			ctx_text = item.host_name
 		else
 			ctx_text = ""
 		end
@@ -168,15 +187,11 @@ function M.append_pinned_card_rows(
 
 		table.insert(card, {
 			id = row_id,
-			label = label_text,
+			label = item.display_label,
 			text = ctx_text,
 			tone = row_tone,
 			actions = row_actions,
 		})
-		table.insert(
-			fp_parts,
-			table.concat({ row_id, label_text, ctx_text, row_tone or "", tostring(item.index) }, "\1")
-		)
 	end
 
 	if visible_count > shown then
@@ -190,7 +205,6 @@ function M.append_pinned_card_rows(
 				{ id = "manage_pinned", label = "View all..." },
 			},
 		})
-		table.insert(fp_parts, "more:" .. tostring(more_count))
 	end
 end
 

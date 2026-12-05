@@ -1,17 +1,17 @@
 // Interaction test flows for the session sidebar mockup
-// ("Agent Workspace - Conversation - Interactive.html", in this folder).
+// ("session-sidebar-mockup.html", in this folder).
 //
 // What this file is: the source text of 16 flows that drive the mockup in a headless
 // browser with real pointer and keyboard input, and of the harness that runs one flow.
 // Each flow reloads the page first, so the flows do not depend on each other.
 //
-// How to run them, in the JavaScript eval tool of omp (it provides the `browser` object):
+// How to run them (or run ./scripts/test_mockup.sh directly):
 //
 //   const { pathToFileURL } = await import('node:url');
-//   const dir = '/Users/alex/Downloads/Agent Workspace - UX One-Pagers';
-//   const { harness, flows } = (0, eval)(await Bun.file(dir + '/Agent Workspace - Interaction test flows.js').text());
+//   const dir = './mockup';
+//   const { harness, flows } = (0, eval)(await Bun.file(dir + '/interaction-test-flows.js').text());
 //   globalThis.rtab = await browser.open({ app: 'chromium', name: 'mockup',
-//     url: pathToFileURL(dir + '/Agent Workspace - Conversation - Interactive.html').href,
+//     url: pathToFileURL(dir + '/session-sidebar-mockup.html').href,
 //     viewport: { width: 1087, height: 900 } });
 //   const run = (0, eval)(harness);              // the harness reads the global `rtab`
 //   for (const [name, body] of Object.entries(flows)) {

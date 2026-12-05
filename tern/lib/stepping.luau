@@ -31,7 +31,15 @@ local function has_live_pins(resolution: PinResolution): boolean
 	return false
 end
 
-function M.should_override_stepping(view: WindowViewState, resolution: PinResolution, eval: FilterEvaluation): boolean
+function M.should_override_stepping(
+	persisted: PersistedStateV1,
+	view: WindowViewState,
+	resolution: PinResolution,
+	eval: FilterEvaluation
+): boolean
+	if not persisted.layer2_enabled then
+		return false
+	end
 	return has_live_pins(resolution) or eval.has_active_filters or (view.sort_by ~= "manual")
 end
 
@@ -113,7 +121,7 @@ local function step_tabs(
 	across_sessions: boolean,
 	effects: { Effect }
 ): boolean
-	if not M.should_override_stepping(view, resolution, eval) then
+	if not M.should_override_stepping(persisted, view, resolution, eval) then
 		return false
 	end
 

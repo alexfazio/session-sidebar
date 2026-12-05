@@ -1,4 +1,4 @@
-# Public Release Checklist & Wave 2 Stencil Issue Drafts (`DEV-1524` / `DEV-1539`)
+# Public Release Checklist & Wave 2 Stencil Issue Drafts
 
 > **HOLD FOR EXPLICIT APPROVAL:** Do **not** flip `github.com/alexfazio/session-sidebar` public or file issues on `stencil-hq/tern-sdk` until Alex explicitly approves both external actions. Execute **Part 1** first so all repository links, install commands, and screenshot URLs resolve publicly before running **Part 2**.
 
@@ -7,7 +7,7 @@
 ## Part 1 — Public Release Checklist (`github.com/alexfazio/session-sidebar`)
 
 ### Pre-flight (already verified locally on `feat/tern-v0.1`)
-- [x] `./scripts/check.sh` exits `0` (20-file `--!strict` `luau-lsp` check against live `tern plugin types`, 41/41 Seam 2 Lune black-box tests, 7/7 isolated live Tern `0.9.43` E2E suites including subfolder copy-install + `--force` + light/dark ~236 px narrow geometry + kill-switch audit, and 16/16 Puppeteer HTML mockup flows).
+- [x] `./scripts/check.sh` exits `0` (`--!strict` `luau-lsp` check across all `tern/` modules against live `tern plugin types`, all Seam 2 Lune black-box tests, 7/7 isolated live Tern `0.9.43` E2E suites including subfolder copy-install + `--force` + light/dark ~236 px narrow geometry + kill-switch audit, and 16/16 Puppeteer HTML mockup flows).
 - [x] MIT `LICENSE`, public `README.md`, concise `tern/README.md`, and `docs/screenshots/` (5 live Tern `0.9.43` shots + cropped HTML mockup target) are committed and visually verified.
 - [x] Zero hardcoded hex colors in `tern/lib/css_marks.luau` / `tern/lib/css_shape.luau` and zero forbidden warnings or budget trips in isolated `tern.log` / `tern-daemon.log`.
 

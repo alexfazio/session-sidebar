@@ -371,15 +371,16 @@ function M.build(
 				label = "More",
 				text = string.format("... %d more attention tabs", #attention_tabs - show_count),
 				tone = "muted",
+				actions = {
+					{ id = "toggle_activity", label = "View all…" },
+				},
 			})
 		)
 	end
 
-	-- Append Slice 3 Pinned rows respecting active filters & card capacity (trailing footer rows reserved).
-	local pin_fp_scratch: { string } = {}
+	-- Append Pinned rows respecting active filters & card capacity (trailing footer rows reserved).
 	pins_ui.append_pinned_card_rows(
 		card,
-		pin_fp_scratch,
 		snapshot,
 		persisted,
 		resolution,
@@ -421,6 +422,10 @@ function M.build(
 			actions = footer_actions,
 		})
 	)
+
+	for i, row in card do
+		card[i] = sanitize_row(row)
+	end
 
 	local view_title = "Session Sidebar: " .. summary_text
 	if eval.filter_summary ~= nil then
