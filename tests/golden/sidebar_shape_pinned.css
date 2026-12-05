@@ -24,12 +24,16 @@ aside#sidebar nav.tn-vt > div.nav-group.collapsed > div.nav-items > div > button
 aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="201"]) {
   display: flex;
   order: -9000;
-  border-left: 2px solid var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
 }
 aside#sidebar nav.tn-vt > div.nav-group > div.nav-items > div > button.nav-row:has(.tn-dk-c[data-pane="8589934593"]) {
   display: flex;
   order: -8999;
-  border-left: 2px solid var(--t4);
+  box-shadow: inset 2px 0 0 var(--t4);
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
   opacity: 0.55;
   color: var(--t3);
   margin-bottom: 6px;
