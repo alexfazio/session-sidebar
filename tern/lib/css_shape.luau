@@ -146,11 +146,15 @@ function M.generate(opts: ShapeOptions): string
 			table.insert(lines, "  display: flex;")
 			table.insert(lines, string.format("  order: %d;", order_val))
 			if row.offline then
-				table.insert(lines, "  border-left: 2px solid var(--t4);")
+				table.insert(lines, "  box-shadow: inset 2px 0 0 var(--t4);")
+				table.insert(lines, "  border-top-left-radius: 2px;")
+				table.insert(lines, "  border-bottom-left-radius: 2px;")
 				table.insert(lines, "  opacity: 0.55;")
 				table.insert(lines, "  color: var(--t3);")
 			else
-				table.insert(lines, "  border-left: 2px solid var(--accent);")
+				table.insert(lines, "  box-shadow: inset 2px 0 0 var(--accent);")
+				table.insert(lines, "  border-top-left-radius: 2px;")
+				table.insert(lines, "  border-bottom-left-radius: 2px;")
 			end
 			if row.exempt == true then
 				emitted_exempt[row.pane_id] = true

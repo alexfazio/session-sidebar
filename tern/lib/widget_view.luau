@@ -108,17 +108,18 @@ end
 
 local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi_host: boolean): WidgetCardRowView
 	local prefix = if tab.status == "done" then "d:" else "w:"
-	local status_label = status.STATUS_LABEL[tab.status] or "Status"
+	local short_label = if tab.status == "needs"
+		then "Needs"
+		elseif tab.status == "failed" then "Failed"
+		else "Done"
 	local age = status.format_age(tab.state_changed_epoch_ms, now_ms)
-	local row_label = if age ~= nil then status_label .. " · " .. age else status_label
 
-	local location = if multi_host then tab.host_name .. "/" .. tab.session_name else tab.session_name
-	local text_parts: { string } = { tab.display_name, location }
-	if tab.detail ~= nil and tab.detail ~= "" then
-		local short_detail = clamp_bytes(normalize_inline_text(tab.detail), 80)
-		if short_detail ~= "" then
-			table.insert(text_parts, short_detail)
-		end
+	local text_parts: { string } = { short_label, tab.display_name }
+	if multi_host then
+		table.insert(text_parts, tab.host_name)
+	end
+	if age ~= nil then
+		table.insert(text_parts, age)
 	end
 
 	local tone = if tab.status == "needs"
@@ -128,7 +129,6 @@ local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi
 
 	return sanitize_row({
 		id = prefix .. status.format_id(tab.tab_id),
-		label = row_label,
 		text = table.concat(text_parts, " · "),
 		tone = tone,
 		actions = {
@@ -237,11 +237,21 @@ function M.build(
 		plural(counts.total_tabs, "tab", "tabs")
 	)
 
+	local compact_counts = string.format(
+		"%d waiting · %d failed · %d done · %d pinned · %s",
+		counts.needs,
+		counts.failed,
+		counts.done,
+		pinned_count,
+		plural(counts.total_tabs, "tab", "tabs")
+	)
+
+	-- Keep top action buttons on card[1] with minimal text so Tern's narrow .wgc popover never
+	-- crushes labels or counts, then display full counts on a dedicated button-free row.
 	local card: { WidgetCardRowView } = {
 		sanitize_row({
 			id = "summary",
-			label = "Sessions",
-			text = summary_text,
+			text = "",
 			tone = pill_tone,
 			actions = {
 				{ id = "view_filter_menu", label = "View / Filter…" },
@@ -249,20 +259,29 @@ function M.build(
 				{ id = "search_sessions", label = "Search" },
 			},
 		}),
+		sanitize_row({
+			id = "counts",
+			text = compact_counts,
+			tone = pill_tone,
+		}),
 	}
 
 	local has_custom_sort = win_view.sort_by ~= "manual"
 	local has_custom_group = win_view.group_by ~= "host"
 	if filtered or has_custom_sort or has_custom_group then
 		local desc_parts: { string } = {}
+		if filtered then
+			table.insert(desc_parts, "Filtered")
+		end
 		if eval.filter_summary ~= nil then
-			table.insert(desc_parts, eval.filter_summary)
+			local concise = string.gsub(eval.filter_summary, "^Status: ", "")
+			table.insert(desc_parts, concise)
 		end
 		if eval.hidden_tab_count > 0 then
 			table.insert(desc_parts, string.format("%d hidden", eval.hidden_tab_count))
 		end
 		if has_custom_sort then
-			table.insert(desc_parts, "Sort: " .. (filters.SORT_LABEL[win_view.sort_by] or win_view.sort_by))
+			table.insert(desc_parts, filters.SORT_LABEL[win_view.sort_by] or win_view.sort_by)
 		end
 		if has_custom_group then
 			table.insert(desc_parts, "Group: " .. (filters.GROUP_LABEL[win_view.group_by] or win_view.group_by))
@@ -270,10 +289,17 @@ function M.build(
 		table.insert(
 			card,
 			sanitize_row({
-				id = "view-filter",
-				label = if filtered then "Filtered" else "View",
+				id = "view-filter-info",
 				text = table.concat(desc_parts, " · "),
 				tone = if filtered then "accent" else "muted",
+			})
+		)
+		table.insert(
+			card,
+			sanitize_row({
+				id = "view-filter",
+				text = "Filter",
+				tone = "muted",
 				actions = {
 					{ id = "status_filter", label = "Status…" },
 					{ id = "reset_defaults", label = "Reset" },
@@ -285,8 +311,8 @@ function M.build(
 	if #summary.waiting_queue > 0 or #summary.markable_tabs > 0 then
 		local triage_actions: { WidgetCardButtonView } = {}
 		if #summary.waiting_queue > 0 then
-			table.insert(triage_actions, { id = "next_waiting", label = "Next waiting" })
-			table.insert(triage_actions, { id = "previous_waiting", label = "Prev waiting" })
+			table.insert(triage_actions, { id = "next_waiting", label = "Next" })
+			table.insert(triage_actions, { id = "previous_waiting", label = "Prev" })
 		end
 		if #summary.markable_tabs > 0 then
 			table.insert(triage_actions, { id = "mark_seen", label = "Mark seen" })
@@ -295,8 +321,7 @@ function M.build(
 			card,
 			sanitize_row({
 				id = "triage",
-				label = "Triage",
-				text = "Jump oldest waiting or mark seen",
+				text = "Triage",
 				tone = pill_tone,
 				actions = triage_actions,
 			})
@@ -317,18 +342,19 @@ function M.build(
 		end
 	end
 
-	-- Reserve 1 footer row plus room for visible Pinned rows when both attention and pins are non-empty.
+	-- Reserve footer rows plus room for visible Pinned rows when both attention and pins are non-empty.
 	local visible_pin_items: { ResolvedPin } = {}
 	for _, fp in eval.visible_pinned do
 		table.insert(visible_pin_items, fp.pin)
 	end
+	local footer_reserve = if persisted.layer2_enabled then 1 else 2
 	local pinned_reserve = 0
 	if pinned_count > 0 then
 		pinned_reserve = if persisted.pinned_collapsed or #visible_pin_items == 0
 			then 1
 			else math.min(#visible_pin_items + 1, 10)
 	end
-	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - 1 - pinned_reserve)
+	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - footer_reserve - pinned_reserve)
 	if #attention_tabs <= attention_slots then
 		for _, tab in attention_tabs do
 			table.insert(card, format_attention_row(tab, snapshot.now_ms, multi_host))
@@ -349,7 +375,7 @@ function M.build(
 		)
 	end
 
-	-- Append Slice 3 Pinned rows respecting active filters & card capacity (1 trailing footer row reserved).
+	-- Append Slice 3 Pinned rows respecting active filters & card capacity (trailing footer rows reserved).
 	local pin_fp_scratch: { string } = {}
 	pins_ui.append_pinned_card_rows(
 		card,
@@ -357,7 +383,7 @@ function M.build(
 		snapshot,
 		persisted,
 		resolution,
-		1,
+		footer_reserve,
 		visible_pin_items,
 		eval.hidden_pinned_count
 	)
@@ -374,16 +400,23 @@ function M.build(
 	})
 	table.insert(footer_actions, { id = "setup_widget", label = "Setup widget" })
 
-	local footer_text = if persisted.layer2_enabled
-		then "CSS shaping: On"
-		else "CSS shaping: Off (Layer 1 active)"
+	if not persisted.layer2_enabled then
+		table.insert(
+			card,
+			sanitize_row({
+				id = "layer2-status",
+				label = "Layer 2",
+				text = "CSS shaping off (Layer 1 active)",
+				tone = "warn",
+			})
+		)
+	end
 
 	table.insert(
 		card,
 		sanitize_row({
 			id = "footer",
-			label = "Controls",
-			text = footer_text,
+			text = "",
 			tone = if persisted.layer2_enabled then "muted" else "warn",
 			actions = footer_actions,
 		})

@@ -100,18 +100,17 @@ function M.append_pinned_card_rows(
 	local multi_host = #snapshot.hosts > 1
 	local header_text: string
 	if persisted.pinned_collapsed then
-		header_text = string.format("%d pinned (collapsed)", total_pinned)
+		header_text = string.format("Pinned (%d, folded)", total_pinned)
 	elseif hidden_pins > 0 and visible_count == 0 then
-		header_text = string.format("%d pinned (all hidden by filter)", total_pinned)
+		header_text = string.format("Pinned (%d hidden)", total_pinned)
 	elseif hidden_pins > 0 then
-		header_text = string.format("%d pinned (%d hidden)", total_pinned, hidden_pins)
+		header_text = string.format("Pinned (%d/%d)", visible_count, total_pinned)
 	else
-		header_text = string.format("%d pinned", total_pinned)
+		header_text = string.format("Pinned (%d)", total_pinned)
 	end
 
 	table.insert(card, {
 		id = "pinned-header",
-		label = "Pinned",
 		text = M.clamp_text(header_text, M.MAX_WIDGET_TEXT_LEN),
 		tone = if persisted.pinned_collapsed or visible_count == 0 then "muted" else "accent",
 		actions = {
@@ -139,8 +138,15 @@ function M.append_pinned_card_rows(
 	for i = 1, shown do
 		local item = display_pins[i]
 		local row_id = M.widget_pin_row_id(item.pin_id, item.index)
-		local ctx_text = M.clamp_text(M.format_pin_context(item, multi_host), M.MAX_WIDGET_TEXT_LEN)
 		local label_text = M.clamp_text(item.display_label, M.MAX_WIDGET_TEXT_LEN)
+		local ctx_text: string
+		if item.is_offline or item.tab == nil then
+			ctx_text = M.clamp_text(M.format_pin_context(item, multi_host), M.MAX_WIDGET_TEXT_LEN)
+		elseif multi_host then
+			ctx_text = M.clamp_text(item.host_name, M.MAX_WIDGET_TEXT_LEN)
+		else
+			ctx_text = ""
+		end
 		local row_tone: string? = nil
 		local row_actions: { WidgetCardButtonView } = {}
 

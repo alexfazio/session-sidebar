@@ -266,3 +266,6 @@ echo "Tern E2E passed (manifest, #widgetbar, onboarding one-shot, kv.json [], se
 
 # Run Slice 6 (DEV-1537) 1-pane Move tab to session, safe Close other tabs, and 17-command keybind audit E2E
 "$ROOT_DIR/scripts/e2e_tab_ops.sh"
+
+# Run Slice 7 (DEV-1539) Subfolder copy install, light/dark theme, ~236 px narrow geometry, and Layer 2 kill-switch audit
+"$ROOT_DIR/scripts/e2e_audit.sh"
