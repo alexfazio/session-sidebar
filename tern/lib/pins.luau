@@ -17,6 +17,7 @@ export type TabPinBinding = {
 	pin_id: string,
 	host_name: string,
 	session_name: string,
+	session_id: number,
 }
 
 export type ResolvedPin = {
@@ -215,17 +216,21 @@ function M.resolve(
 	local claimed: { [number]: boolean } = {}
 
 	if prev_tab_bindings ~= nil then
-		local prev_tab_by_pin_id: { [string]: number } = {}
+		local prev_by_pin_id: { [string]: { tab_id: number, binding: TabPinBinding } } = {}
 		for tab_id, binding in prev_tab_bindings do
-			prev_tab_by_pin_id[binding.pin_id] = tab_id
+			prev_by_pin_id[binding.pin_id] = { tab_id = tab_id, binding = binding }
 		end
 		for i, entry in pins do
-			local prev_tab_id = prev_tab_by_pin_id[entry.id]
-			if prev_tab_id ~= nil and not claimed[prev_tab_id] then
-				local live = live_by_tab_id[prev_tab_id]
-				if live ~= nil and live.host_name == entry.key.host_name and live.session_name == entry.key.session_name then
+			local prev = prev_by_pin_id[entry.id]
+			if prev ~= nil and not claimed[prev.tab_id] then
+				local live = live_by_tab_id[prev.tab_id]
+				if
+					live ~= nil
+					and live.host_name == entry.key.host_name
+					and (live.session_name == entry.key.session_name or live.tab.session == prev.binding.session_id)
+				then
 					matched[i] = live
-					claimed[prev_tab_id] = true
+					claimed[prev.tab_id] = true
 				end
 			end
 		end
@@ -325,6 +330,7 @@ function M.resolve(
 				pin_id = entry.id,
 				host_name = live.host_name,
 				session_name = live.session_name,
+				session_id = live.tab.session,
 			}
 			table.insert(resolved, {
 				pin_id = entry.id,

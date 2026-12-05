@@ -1,7 +1,5 @@
 # Build spec: Session Sidebar public Tern plugin (v0.1, desktop only, excluding Rex, Herdr and agent hook shims)
 
-Linear: https://linear.app/paradigmainc/issue/DEV-1532
-
 ## Problem Statement
 
 A developer running many coding-agent sessions across local and remote hosts in a terminal app cannot tell at a glance which sessions need input, which finished or failed in the background, or which active tasks matter most right now—without clicking through sessions or opening separate panels. In Tern 0.9.42 specifically, the built-in vertical tab list displays hosts, named sessions, tabs, and a needs-attention inbox, but lacks:
@@ -112,7 +110,7 @@ One local install covers every local and attached remote host on macOS, Linux, a
 
 ### 1. Repository, ownership, licence, and release boundary
 
-* **Monorepo:** `github.com/alexfazio/session-sidebar`, owned by `alexfazio`, licensed under **MIT** across the spec, interactive mockup, test flows, and plugins ([Decide where the public session sidebar plugins live: repository, owner, licence and names](<https://linear.app/paradigmainc/issue/DEV-1513>)).
+* **Monorepo:** `github.com/alexfazio/session-sidebar`, owned by `alexfazio`, licensed under **MIT** across the spec, interactive mockup, test flows, and plugins.
 * **Top-level structure (conceptual modules):** spec documents, reference interactive HTML mockup + 16-flow Puppeteer suite, the Tern Luau plugin (`id = "session-sidebar"`, display name `Session Sidebar`), and reserved folders for deferred Rex and Herdr implementations. No companion `agent-hooks/` folder exists.
 * **Visibility:** Keep the repository private while building `v0.1`; publish publicly once the Tern `v0.1` plugin passes all automated and live checks, then file Wave 2 maker requests on `stencil-hq/tern-sdk`.
 
@@ -127,14 +125,14 @@ One local install covers every local and attached remote host on macOS, Linux, a
 
 ### 3. Tern plugin package and runtime architecture
 
-* **Window-half-only Luau plugin:** Manifest (`schema = 1`, `id = "session-sidebar"`, `name = "Session Sidebar"`) declares **only** a `window` entry—no `host` entry, no `[[blocks]]`, no `[[lenses]]`, and no Surface Protocol executable ([Decide the shape of the Tern plugin: its own list in a pane, changes to Tern's own sidebar, or a request to the maker](<https://linear.app/paradigmainc/issue/DEV-1516>)). One local install covers every local and attached remote host on desktop macOS, Linux, and Windows.
+* **Window-half-only Luau plugin:** Manifest (`schema = 1`, `id = "session-sidebar"`, `name = "Session Sidebar"`) declares **only** a `window` entry—no `host` entry, no `[[blocks]]`, no `[[lenses]]`, and no Surface Protocol executable. One local install covers every local and attached remote host on desktop macOS, Linux, and Windows.
 * **Clean internal module split:** Separate the plugin into a **pure Luau core** (state model, composite pin-key matching, urgency aggregation, filtering, sorting, 5-field search, visual-order computation, widget-card projection, and CSS generation—zero direct `tern.*`/`cx.*` calls) and a **thin Tern runtime adapter** (event subscriptions, 250 ms reconciliation timer, `tern.kv` read/write, `tern.chrome.widget`, `cx:pick`, `tern.override`, `tern.command`, `tern.bind`, and `tern.css`). This keeps the core strictly `--!strict` type-checkable and black-box testable without a GUI window.
 * **UI-thread budget compliance:** Cache the latest computed projection in module upvalues so `tern.chrome.widget`'s `render` formatter performs O(1) table return well under Tern's **4 ms** formatter budget and refreshes via `tern.chrome.refresh()` only when projected state actually changes. Keep reconciliation and event handlers well under Tern's **50 ms** window budget; never hold a `cx` handle across async callbacks or timers; never write files inside the watched plugin directory (all persistence goes through `tern.kv`).
 
 ### 4. Persisted state schema and composite cross-restart pin keys (`tern.kv`)
 
 * Because Tern 0.9.42 exposes no stable cross-restart tab UUID (`TabInfo.id` carries window-local host slot tags and must not be compared across windows or restarts) and no persistent cross-restart window key (`cx:window_key()` is per-process), `tern.kv` stores device-local state under versioned JSON keys while active per-window view/filter overrides live in window-VM memory (writing last-changed defaults back to `tern.kv`; never persisting search text).
-* Decision-rich state contract (derived from [Decide how pinned sessions behave in the session sidebar](<https://linear.app/paradigmainc/issue/DEV-1509>), [Decide the session sidebar's filters, sorting and search](<https://linear.app/paradigmainc/issue/DEV-1510>), and [Decide how Tern delivers Structure, Status & Attention, and Pinned journeys](<https://linear.app/paradigmainc/issue/DEV-1526>)):
+* Decision-rich state contract covering pinned sessions, filters, sorting, search, and status/attention persistence:
 
 ```luau
 -- Decision-rich persisted state contract stored in tern.kv (schema v1)
@@ -175,7 +173,7 @@ type PersistedStateV1 = {
 * **Active-tab suppression and clearing rules:** When `agent_finished` reports `"done"` for a pane belonging to the currently focused active tab, record `idle` (do not set unseen `done`). When `"done"` or `"failed"` arrives for a background tab, record it in `unseen_status` and update `state_changed_epoch_ms`. Clear `unseen_status` for a tab when `focus` lands on any pane of that tab, when a new turn enters `working`, or when the user runs `Mark seen / Dismiss`.
 * **Multi-pane tab aggregation:** A tab's effective status is the highest-urgency status across all its panes (`Needs you → Failed → Done → Working → Idle → Other`). A status filter includes the tab if **any** pane in the tab matches the active status set.
 * **Event subscriptions + 250 ms reconciliation:** Subscribe to `window_start`, `focus`, `tab_created`, `tab_closed`, `pane_created`, `pane_closed`, `title`, `cwd`, `agent_state`, `agent_finished`, `session_ended`, and `widget_action`. Run a single self-rearming 250 ms `tern.timer` to detect state changes Tern emits no event for (tab/session renames, tab reorders, cross-window changes, host connection transitions, and `has_alert` clears); only regenerate CSS or call `tern.chrome.refresh()` when the projected snapshot fingerprint actually changes.
-* **Thin cross-pane handoff contract:** Opening or jumping to a tab from `#widgetbar`, `cx:pick`, or `Next / Previous waiting session` calls `cx.sessions:switch(session_id)` (when outside the current session) followed by `cx.layout:focus(target_pane)`—revealing folded sessions, exempting the newly focused tab from active Layer 2 filters (`F29`), and handing focus directly to Tern's native pane with no composer or conversation-pane coupling ([Decide whether the mockup's conversation pane belongs to the design](<https://linear.app/paradigmainc/issue/DEV-1525>)).
+* **Thin cross-pane handoff contract:** Opening or jumping to a tab from `#widgetbar`, `cx:pick`, or `Next / Previous waiting session` calls `cx.sessions:switch(session_id)` (when outside the current session) followed by `cx.layout:focus(target_pane)`—revealing folded sessions, exempting the newly focused tab from active Layer 2 filters (`F29`), and handing focus directly to Tern's native pane with no composer or conversation-pane coupling.
 
 ### 6. Layer 1 UI surfaces, commands, and minimal `tern.override` contract
 
@@ -213,7 +211,7 @@ type PersistedStateV1 = {
 
 ### 8. Complete Tern 0.9.42 delivery verdict summary
 
-Full per-journey tables live in [Decide how Tern delivers Structure, Status & Attention, and Pinned journeys](<https://linear.app/paradigmainc/issue/DEV-1526>) and [Decide how Tern delivers Filters, Sorting & Search, Actions, and Layout & Chrome journeys](<https://linear.app/paradigmainc/issue/DEV-1527>):
+Summary of how Tern natively covers, plugin `v0.1` delivers, Layer 3 proposes, or `v0.1` drops each sidebar journey area:
 
 | Design part | App already has it | Plugin delivers it (`v0.1`) | Needs maker request (Layer 3, non-blocking) | Dropped / Out of scope |
 | -- | -- | -- | -- | -- |
@@ -258,17 +256,17 @@ Testing follows the repository's outside-in rules (end-to-end first, black-box p
 
 ## Out of Scope
 
-* **Rex (**`rex/`**) and Herdr (**`herdr/`**) delivery specs and plugins:** Deferred past Tern `v0.1`; their four research tickets are currently **On Hold** on [Wayfinder map: spec for the session sidebar design as public plugins for Tern, Rex and Herdr](<https://linear.app/paradigmainc/issue/DEV-1500>).
-* **Companion OSC 7501 hook shims for non-reporting agents:** No `agent-hooks/` folder, no `/dev/tty` verification spike, no agent-config installer, and no Herdr shim ([Decide which agents get a status integration first, and what an integration must do](<https://linear.app/paradigmainc/issue/DEV-1519>)). Non-reporting agents show no status mark and sit in `Other (No status)`.
+* **Rex (**`rex/`**) and Herdr (**`herdr/`**) delivery specs and plugins:** Deferred past Tern `v0.1`; their folders are reserved in the monorepo for future app-specific implementations.
+* **Companion OSC 7501 hook shims for non-reporting agents:** No `agent-hooks/` folder, no `/dev/tty` verification spike, no agent-config installer, and no Herdr shim. Non-reporting agents show no status mark and sit in `Other (No status)`.
 * **Terminal screen scraping:** Core plugins consume each app's native status source only; no plugin parses terminal scrollback or pane text to guess agent state.
-* **The HTML mockup's conversation pane (**`C1`**–**`C11`**):** Messages, decision cards, reply composer, drafts, and offline composer handling belong to Tern's own panes; the HTML mockup keeps the canned conversation pane solely as simulation scaffolding ([Decide whether the mockup's conversation pane belongs to the design](<https://linear.app/paradigmainc/issue/DEV-1525>)).
-* **Phones and browser clients:** Desktop Tern windows on macOS, Linux, and Windows only ([Decide the session sidebar's row layout, toolbar, settings and width](<https://linear.app/paradigmainc/issue/DEV-1512>)).
-* **Host-half code, Surface Protocol binaries, and pane-hosted sidebar blocks:** Excluded by the window-half-only Tern plugin shape ([Decide the shape of the Tern plugin: its own list in a pane, changes to Tern's own sidebar, or a request to the maker](<https://linear.app/paradigmainc/issue/DEV-1516>)).
+* **The HTML mockup's conversation pane (**`C1`**–**`C11`**):** Messages, decision cards, reply composer, drafts, and offline composer handling belong to Tern's own panes; the HTML mockup keeps the canned conversation pane solely as simulation scaffolding.
+* **Phones and browser clients:** Desktop Tern windows on macOS, Linux, and Windows only.
+* **Host-half code, Surface Protocol binaries, and pane-hosted sidebar blocks:** Excluded by the window-half-only Tern plugin shape.
 * **Removed or Tern-dropped items:** `Show Pinned` (`P2`), pinning a whole group, hover-opened nested submenus (`F8`), `Date created` sort (`F18`), Asc/Desc sort sub-axis (`F20`), `Pinned` in status filter (`F26`), inline `Filtered · Clear` strip, vertical-sidebar bottom `Disconnected hosts` drawer (`S5`), host-header folding (`S6`–`S7`), `Collapse other groups`, double-click rename (`X17`), Status-section context menu, sidebar width resizing (`L3`/`L8`–`L10`, app-native), Settings sheet (`L4`/`L11`), and decorative chrome (`L12`).
 * **Blocking** `v0.1` **on Stencil:** Zero build tickets wait for Layer 3 upstream APIs to ship.
 
 ## Further Notes
 
-* **Source map and reference artifacts:** Follows [Wayfinder map: spec for the session sidebar design as public plugins for Tern, Rex and Herdr](<https://linear.app/paradigmainc/issue/DEV-1500>), which holds the finalized interactive HTML mockup attachment (`Session sidebar mockup (interactive HTML)`), and [Decide the shape of the Tern plugin: its own list in a pane, changes to Tern's own sidebar, or a request to the maker](<https://linear.app/paradigmainc/issue/DEV-1516>) / [Task: look at Tern's own sidebar in the running app for what the manual leaves open](<https://linear.app/paradigmainc/issue/DEV-1514>), which hold the live Tern 0.9.42 screenshots.
+* **Reference artifacts:** This repository archives the finalized interactive HTML mockup and its 16-flow Puppeteer suite under `mockup/`, and live Tern screenshots under `docs/screenshots/`.
 * **Downstream workflow:** This spec is ready for `/to-tickets` to decompose into vertical tracer-bullet build slices targeting `github.com/alexfazio/session-sidebar` (repository scaffold + mockup/spec archival, Luau core + `tern.kv` state & black-box harness, Layer 1 `#widgetbar` + `cx:pick` + `marks` + triage/actions, Layer 2 `sidebar-shape` CSS + kill-switch + `tern.override` + isolated real-Tern E2E verification, and public release + Wave 2 Stencil filing).
 * **Tern SDK baseline:** Every Tern API signature, selector, and limitation in this spec is verified against **Tern 0.9.42 (**`d4c59a0`**)**. Before building, regenerate `tern.d.luau` with `tern plugin types` against the current installed Tern build and verify whether any Wave 1 issue (`#497`, `#209`, `#403`, `#221`) has already shipped natively.

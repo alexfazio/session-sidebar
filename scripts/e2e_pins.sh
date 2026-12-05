@@ -78,23 +78,22 @@ sleep 0.4
 
 tern ctl --control "$ROOT/ctl1.sock" rename "Alpha-1" >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" tab new >/dev/null
-sleep 0.25
+tern ctl --control "$ROOT/ctl1.sock" ready >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" rename "Alpha-2" >/dev/null
-sleep 0.15
 
 tern ctl --control "$ROOT/ctl1.sock" session new "Beta" >/dev/null
-sleep 0.25
+tern ctl --control "$ROOT/ctl1.sock" ready >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" rename "Beta-1" >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" tab new >/dev/null
-sleep 0.25
+tern ctl --control "$ROOT/ctl1.sock" ready >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" rename "Beta-2" >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" tab new >/dev/null
-sleep 0.25
+tern ctl --control "$ROOT/ctl1.sock" ready >/dev/null
 tern ctl --control "$ROOT/ctl1.sock" rename "Beta-3" >/dev/null
 
 # Move from Beta-3 to Beta-2 (previous tab inside Beta) and pin it first
 tern ctl --control "$ROOT/ctl1.sock" tab prev >/dev/null
-sleep 0.35
+tern ctl --control "$ROOT/ctl1.sock" ready >/dev/null
 
 echo "[e2e-pins] 1. Pinning Beta-2 and Alpha-2 -> verifying top lifting, exact order, zero duplicates, native .on and [data-st]..."
 tern ctl --control "$ROOT/ctl1.sock" plugins run plugin.session-sidebar.toggle_pin >/dev/null

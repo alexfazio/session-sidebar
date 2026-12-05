@@ -95,7 +95,7 @@ function M.handle_mark_seen_command(
 	effects: { Effect }
 ): boolean
 	local focused = M.focused_tab_from_summary(summary)
-	if focused ~= nil and (focused.has_unseen or focused.has_dismissible_alert) then
+	if focused ~= nil and (focused.has_unseen or focused.has_dismissible_alert or focused.matching_statuses["failed" :: types.StatusKey] == true) then
 		local changed, dirty, name = tracker:mark_tab_seen(snapshot, focused.tab_id, persisted)
 		if changed then
 			table.insert(effects, { kind = "toast", level = "info", text = "Marked " .. (name or focused.display_name) .. " seen" })

@@ -299,12 +299,12 @@ end
 
 register_command("setup_widget", "Session Sidebar: Setup widget", "sidebar", "ctrl+alt+e")
 
--- Slice 2 (DEV-1534): Five-status triage & Mark seen / Dismiss.
+-- Five-status triage & Mark seen / Dismiss.
 register_command("next_waiting", "Session Sidebar: Next waiting session", "arrow-down", "ctrl+alt+n")
 register_command("previous_waiting", "Session Sidebar: Previous waiting session", "arrow-up", "ctrl+alt+b")
 register_command("mark_seen", "Session Sidebar: Mark seen / Dismiss", "check", "ctrl+alt+m")
 
--- Slice 3 (DEV-1535): Pinned sessions, manual ordering, collapse, unpin all, Layer 2 kill-switch, and Layer 1 picker.
+-- Pinned sessions, manual ordering, collapse, unpin all, Layer 2 kill-switch, and Layer 1 picker.
 register_command("toggle_pin", "Session Sidebar: Pin / Unpin current tab", "pin", "ctrl+alt+p")
 register_command("move_pinned_up", "Session Sidebar: Move pinned up", "arrow-up", "ctrl+alt+k")
 register_command("move_pinned_down", "Session Sidebar: Move pinned down", "arrow-down", "ctrl+alt+j")
@@ -313,15 +313,15 @@ register_command("unpin_all", "Session Sidebar: Unpin all", "x", "ctrl+alt+u")
 register_command("toggle_layer2", "Session Sidebar: Toggle sidebar CSS shaping", "layers", "ctrl+alt+l")
 register_command("manage_pinned", "Session Sidebar: Manage pinned tabs", "pin", "ctrl+alt+o")
 
--- Slice 6 (DEV-1537): Lossless 1-pane Move tab to session and safe Close other tabs in session.
+-- Lossless 1-pane Move tab to session and safe Close other tabs in session.
 register_command("move_tab_to_session", "Session Sidebar: Move tab to session…", "arrow-right", "ctrl+alt+r")
 register_command("close_other_tabs", "Session Sidebar: Close other tabs in session", "x", "ctrl+alt+w")
 
--- Slice 4 (DEV-1536): Unified View/Filter menu & Status filter (collision-free default chords).
+-- Unified View/Filter menu & Status filter (collision-free default chords).
 register_command("view_filter_menu", "Session Sidebar: Open View / Filter menu", "sidebar", "ctrl+alt+v")
 register_command("status_filter", "Session Sidebar: Filter by status…", "eye", "ctrl+alt+s")
 
--- Slice 5 (DEV-1538): Activity view toggle & 5-field Search sessions.
+-- Activity view toggle & 5-field Search sessions.
 register_command("toggle_activity", "Session Sidebar: Toggle Activity view", "eye", "ctrl+alt+a")
 register_command("search_sessions", "Session Sidebar: Search sessions", "search", "ctrl+alt+q")
 

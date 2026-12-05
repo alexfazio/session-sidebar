@@ -1,5 +1,5 @@
 --!strict
--- Pure Slice 6 (DEV-1537) tab operations:
+-- Pure tab operations:
 --   1. Lossless 1-pane `Move tab to session...` (same-host target picker, multi-pane refusal toast,
 --      `move_to_new_tab` effect + pin and status-storage key migration).
 --   2. Safe `Close other tabs in session` (idle/other immediate close vs 2-option `cx:pick`
@@ -215,6 +215,7 @@ local function handle_move_tab_pick(
 			pin_id = entry.id,
 			host_name = host_name,
 			session_name = target_session.name,
+			session_id = target_session.id,
 		}
 		local resolved_item = resolution.resolved[pin_idx]
 		if resolved_item ~= nil then

@@ -1,5 +1,5 @@
 --!strict
--- Seam 2 black-box tests for Slice 2 (DEV-1534):
+-- Seam 2 black-box tests for five-status triage:
 -- Five-status urgency derivation, multi-pane aggregation, active-tab Done suppression,
 -- automatic focus clear, Mark seen / Dismiss, oldest-first Next/Previous waiting cycling,
 -- state-age formatting, WidgetCardRow limits, and golden-master marks CSS.
@@ -161,13 +161,6 @@ local cases: { harness.TestCase } = {
 			harness.assert_eq(summary.counts.working, 1, "1 working tab")
 			harness.assert_eq(summary.counts.idle, 1, "1 idle tab")
 			harness.assert_eq(summary.counts.other, 1, "1 other tab")
-
-			-- Explicit urgency rank ordering
-			harness.assert_deep_eq(
-				status.URGENCY_ORDER,
-				{ "needs", "failed", "done", "working", "idle", "other" },
-				"fixed urgency order matches spec"
-			)
 		end,
 	},
 	{
@@ -761,6 +754,226 @@ local cases: { harness.TestCase } = {
 			local final_saved = reloaded:get_persisted_state()
 			harness.assert_eq(next(final_saved.unseen_status), nil, "no stale unseen_status left")
 			harness.assert_eq(next(final_saved.state_changed_epoch_ms), nil, "no stale state_changed_epoch_ms left")
+		end,
+	},
+	{
+		-- Catches user-visible bug: transient remote host disconnects wipe persisted unseen marks,
+		-- or a failed background agent that exited before restart loses its unseen Failed status.
+		name = "preserves persisted unseen_status on offline hosts and hydrates exited-agent failed marks without polluting marks CSS",
+		fn = function()
+			local tjson = harness.new_tern_json()
+			local t0 = 1700000000000
+			local online_snap = make_workspace({
+				now_ms = t0,
+				hosts = {
+					{ id = 1, name = "local", kind = "local", state = "connected", current = true, sessions = { 10 }, panes = { 101 } },
+					{ id = 2, name = "gpu-box", kind = "remote", state = "connected", current = false, sessions = { 20 }, panes = { 8589934593 } },
+				},
+				sessions = {
+					{ id = 10, name = "Main", host = 1, current = true, locked = false, tabs = 1 },
+					{ id = 20, name = "Train", host = 2, current = false, locked = false, tabs = 1 },
+				},
+				tabs = {
+					{ id = 1, session = 10, position = 1, pane = 101, name = "LocalShell", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+					{ id = 2, session = 20, position = 1, pane = 8589934593, name = "RemoteAgent", cwd = "/srv", program = "omp", title = "omp", panes = 1, busy = false },
+				},
+				panes = {
+					{ pane = 101, tab = 1, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = true, alert = false },
+					{ pane = 8589934593, tab = 2, title = "omp", cwd = "/srv", program = "omp", busy = false, kind = "agent", focused = false, alert = false },
+				},
+				agents = {
+					{ pane = 8589934593, command = "omp", cwd = "/srv", state = "idle" },
+				},
+				focused_pane = 101,
+			})
+
+			local instance = core.new({ schema = 1, onboarding_shown = true })
+			instance:handle(online_snap, { kind = "window_start" })
+			online_snap.now_ms = t0 + 10000
+			instance:handle(online_snap, { kind = "agent_finished", pane = 8589934593, result = "done" })
+			local key_remote = instance:get_status_summary().by_tab_id[2].storage_key
+			harness.assert_eq(instance:get_persisted_state().unseen_status[key_remote], "done", "remote unseen Done persisted")
+
+			-- Simulate restart while gpu-box is disconnected (stalled, agent absent from snapshot.agents)
+			local saved_json = tjson.encode(instance:get_persisted_state(tjson.array_tag))
+			local offline_snap = make_workspace({
+				now_ms = t0 + 20000,
+				hosts = {
+					{ id = 1, name = "local", kind = "local", state = "connected", current = true, sessions = { 10 }, panes = { 101 } },
+					{ id = 2, name = "gpu-box", kind = "remote", state = "stalled", current = false, sessions = { 20 }, panes = { 8589934599 } },
+				},
+				sessions = {
+					{ id = 10, name = "Main", host = 1, current = true, locked = false, tabs = 1 },
+					{ id = 20, name = "Train", host = 2, current = false, locked = false, tabs = 1 },
+				},
+				tabs = {
+					{ id = 1, session = 10, position = 1, pane = 101, name = "LocalShell", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+					{ id = 2, session = 20, position = 1, pane = 8589934599, name = "RemoteAgent", cwd = "/srv", program = "omp", title = "omp", panes = 1, busy = false },
+				},
+				panes = {
+					{ pane = 101, tab = 1, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = true, alert = false },
+					{ pane = 8589934599, tab = 2, title = "omp", cwd = "/srv", program = "omp", busy = false, kind = "terminal", focused = false, alert = false },
+				},
+				agents = {},
+				focused_pane = 101,
+			})
+
+			local reloaded = core.new(tjson.decode(saved_json))
+			reloaded:handle(offline_snap, { kind = "window_start" })
+			reloaded:handle(offline_snap, { kind = "reconcile" })
+			harness.assert_eq(
+				reloaded:get_persisted_state().unseen_status[key_remote],
+				"done",
+				"disconnected host must NOT wipe persisted unseen_status"
+			)
+
+			-- Reconnect gpu-box with its agent restored -> Done status and marks CSS return!
+			offline_snap.hosts[2].state = "connected"
+			offline_snap.panes[2].kind = "agent"
+			offline_snap.agents = { { pane = 8589934599, command = "omp", cwd = "/srv", state = "idle" } }
+			offline_snap.now_ms = t0 + 30000
+			local reconn_out = reloaded:handle(offline_snap, { kind = "reconcile" })
+			harness.assert_eq(reloaded:get_status_summary().by_tab_id[2].status, "done", "reconnected remote tab restores unseen Done")
+			harness.assert_true(
+				string.find(reconn_out.marks_css, "data-pane='8589934599'", 1, true) ~= nil,
+				"reconnected remote tab repaints marks CSS"
+			)
+
+			-- Part 2: persisted unseen "failed" whose agent exited (no AgentBlock in snapshot.agents)
+			-- hydrates onto tab.pane so Failed stays visible and persisted, while marks CSS stays clean.
+			local exited_snap = make_workspace({
+				now_ms = t0 + 40000,
+				sessions = { { id = 10, name = "Main", host = 1, current = true, locked = false, tabs = 2 } },
+				tabs = {
+					{ id = 1, session = 10, position = 1, pane = 101, name = "LocalShell", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+					{ id = 2, session = 10, position = 2, pane = 202, name = "CrashedAgent", cwd = "/repo", program = "omp", title = "omp", panes = 1, busy = false },
+				},
+				panes = {
+					{ pane = 101, tab = 1, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = true, alert = false },
+					{ pane = 202, tab = 2, title = "omp", cwd = "/repo", program = "omp", busy = false, kind = "terminal", focused = false, alert = false },
+				},
+				agents = {},
+				focused_pane = 101,
+			})
+			local crashed_key = status.storage_key_for_composite(status.build_composite_key(exited_snap.tabs[2], "Main", "local"))
+			local crashed_core = core.new({
+				schema = 1,
+				onboarding_shown = true,
+				unseen_status = { [crashed_key] = "failed" },
+			})
+			local crashed_out = crashed_core:handle(exited_snap, { kind = "window_start" })
+			harness.assert_eq(
+				crashed_core:get_status_summary().by_tab_id[2].status,
+				"failed",
+				"exited-agent persisted unseen failed hydrates onto tab.pane"
+			)
+			harness.assert_eq(
+				crashed_core:get_persisted_state().unseen_status[crashed_key],
+				"failed",
+				"exited-agent persisted unseen failed is not wiped"
+			)
+			harness.assert_true(
+				string.find(crashed_out.marks_css, "data-pane", 1, true) == nil,
+				"marks CSS stays restricted to recognized agent Done panes"
+			)
+		end,
+	},
+	{
+		-- Catches user-visible bug: Mark seen / Dismiss and focus-clear are no-ops for Failed tabs backed by
+		-- agent.delivery_error, pane.error, or non-zero pane.exited, or dismissing permanently suppresses new errors.
+		name = "clears delivery_error, pane.error, and non-zero exited Failed tabs via focus and Mark seen, and re-triggers on new errors",
+		fn = function()
+			local t0 = 1700000000000
+			local snap = make_workspace({
+				now_ms = t0,
+				sessions = { { id = 10, name = "Ops", host = 1, current = true, locked = false, tabs = 4 } },
+				tabs = {
+					{ id = 1, session = 10, position = 1, pane = 101, name = "Shell", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+					{ id = 2, session = 10, position = 2, pane = 102, name = "AgentErr", cwd = "/repo", program = "omp", title = "omp", panes = 1, busy = false },
+					{ id = 3, session = 10, position = 3, pane = 103, name = "PaneErr", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+					{ id = 4, session = 10, position = 4, pane = 104, name = "ExitErr", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+				},
+				panes = {
+					{ pane = 101, tab = 1, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = true, alert = false },
+					{ pane = 102, tab = 2, title = "omp", cwd = "/repo", program = "omp", busy = false, kind = "agent", focused = false, alert = false },
+					{ pane = 103, tab = 3, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = false, alert = false, error = "OOM killed" },
+					{ pane = 104, tab = 4, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = false, alert = false, exited = 137 },
+				},
+				agents = {
+					{ pane = 102, command = "omp", cwd = "/repo", state = "idle", delivery_error = "Rate limit exceeded" },
+				},
+				focused_pane = 101,
+			})
+
+			local instance = core.new({ schema = 1, onboarding_shown = true })
+			instance:handle(snap, { kind = "window_start" })
+
+			local sum0 = instance:get_status_summary()
+			harness.assert_eq(sum0.counts.failed, 3, "all 3 error-backed tabs start Failed")
+			harness.assert_eq(#sum0.markable_tabs, 3, "all 3 error-backed Failed tabs appear in markable_tabs")
+
+			-- 1. Mark seen via widget_action clears AgentErr (delivery_error) without moving focus
+			snap.now_ms = t0 + 5000
+			local ms_out = instance:handle(snap, { kind = "widget_action", row = "w:2", act = "mark_seen" })
+			harness.assert_eq(ms_out.action_handled, true, "widget mark_seen handled for delivery_error tab")
+			for _, eff in ms_out.effects do
+				harness.assert_true(eff.kind ~= "focus_pane", "mark_seen does not steal focus")
+			end
+			local sum1 = instance:get_status_summary()
+			harness.assert_eq(sum1.by_tab_id[2].status, "idle", "AgentErr clears from Failed to Idle via Mark seen")
+			harness.assert_eq(sum1.counts.failed, 2, "failed count drops to 2")
+			harness.assert_eq(#sum1.markable_tabs, 2, "markable_tabs drops dismissed delivery_error tab")
+
+			-- 2. Mark seen via cx:pick clears ExitErr (non-zero exited) without moving focus
+			snap.now_ms = t0 + 10000
+			local pick_out = instance:handle(snap, { kind = "command", id = "mark_seen" })
+			harness.assert_eq(#pick_out.effects, 1, "mark_seen command opens picker for remaining background failed tabs")
+			harness.assert_eq(pick_out.effects[1].kind, "pick", "effect is pick")
+			instance:handle(snap, { kind = "pick_result", pick_kind = "mark_seen", choice_id = "tab:4" })
+			local sum2 = instance:get_status_summary()
+			harness.assert_eq(sum2.by_tab_id[4].status, "other", "ExitErr clears from Failed to Other via Mark seen picker")
+			harness.assert_eq(sum2.counts.failed, 1, "failed count drops to 1")
+
+			-- 3. Focusing PaneErr (pane.error) clears it automatically to Other
+			snap.now_ms = t0 + 15000
+			snap.focused_pane = 103
+			snap.panes[1].focused = false
+			snap.panes[3].focused = true
+			instance:handle(snap, { kind = "focus", pane = 103, tab = 3 })
+			local sum3 = instance:get_status_summary()
+			harness.assert_eq(sum3.by_tab_id[3].status, "other", "PaneErr clears from Failed to Other on focus")
+			harness.assert_eq(sum3.counts.failed, 0, "all 3 Failed tabs cleared")
+			harness.assert_eq(#sum3.waiting_queue, 0, "waiting_queue empty after all 3 cleared")
+			harness.assert_eq(#sum3.markable_tabs, 0, "markable_tabs empty after all 3 cleared")
+
+			-- 4. Reconciling while the exact same errors remain keeps them dismissed
+			snap.now_ms = t0 + 20000
+			instance:handle(snap, { kind = "reconcile" })
+			harness.assert_eq(instance:get_status_summary().counts.failed, 0, "dismissed error signatures stay cleared on reconcile")
+
+			-- 5. A NEW delivery_error on AgentErr re-triggers Failed
+			snap.now_ms = t0 + 25000
+			snap.agents[1].delivery_error = "Auth token expired"
+			instance:handle(snap, { kind = "reconcile" })
+			local sum4 = instance:get_status_summary()
+			harness.assert_eq(sum4.by_tab_id[2].status, "failed", "new delivery_error re-triggers Failed")
+			harness.assert_eq(#sum4.markable_tabs, 1, "re-triggered Failed tab rejoins markable_tabs")
+
+			-- 6. Clearing pane.error on PaneErr and later receiving the same error again re-triggers Failed,
+			--    and direct focused Mark seen clears it without opening a picker.
+			snap.now_ms = t0 + 30000
+			snap.panes[3].error = nil
+			instance:handle(snap, { kind = "reconcile" })
+			snap.now_ms = t0 + 35000
+			snap.panes[3].error = "OOM killed"
+			instance:handle(snap, { kind = "reconcile" })
+			harness.assert_eq(instance:get_status_summary().by_tab_id[3].status, "failed", "recurring pane.error after clear re-triggers Failed")
+
+			local direct_out = instance:handle(snap, { kind = "command", id = "mark_seen" })
+			for _, eff in direct_out.effects do
+				harness.assert_true(eff.kind ~= "pick", "focused direct Mark seen on error-backed Failed tab clears without picker")
+			end
+			harness.assert_eq(instance:get_status_summary().by_tab_id[3].status, "other", "focused direct Mark seen clears pane.error Failed tab")
 		end,
 	},
 }

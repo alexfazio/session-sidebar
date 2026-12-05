@@ -132,8 +132,8 @@ Session Sidebar uses a **3-Layer Tern Architecture** that prefers documented SDK
 
 ## Repository structure
 
-- [`tern/`](tern/README.md) — Installable window-half-only Tern Luau plugin (`plugin.toml`, `window.luau`, and 19 pure `--!strict` core modules under `tern/lib/` with zero `tern.*`/`cx.*` calls).
-- [`spec/SPEC.md`](spec/SPEC.md) — Complete build specification (`DEV-1532`).
+- [`tern/`](tern/README.md) — Installable window-half-only Tern Luau plugin (`plugin.toml`, `window.luau`, and pure `--!strict` core modules under `tern/lib/` with zero `tern.*`/`cx.*` calls).
+- [`spec/SPEC.md`](spec/SPEC.md) — Complete build specification.
 - [`spec/wave2-stencil-issues.md`](spec/wave2-stencil-issues.md) — Public release checklist and Wave 2 upstream capability issue drafts for `stencil-hq/tern-sdk`.
 - [`mockup/`](mockup/README.md) — Finalized interactive HTML reference mockup and its 16-flow Puppeteer regression suite.
 - [`docs/screenshots/`](docs/screenshots/) — Live Tern 0.9.43 verification screenshots (light, dark narrow filtered, Activity view, 5-field Search, Layer 2 kill-switch off) and cropped mockup target.
@@ -145,7 +145,7 @@ Session Sidebar uses a **3-Layer Tern Architecture** that prefers documented SDK
 
 ## Validation
 
-Run the full automated verification suite (static `luau-lsp --strict` typecheck against regenerated `tern.d.luau`, 41 Seam 2 Lune black-box tests, 7 isolated live Tern E2E suites including subfolder copy-install + light/dark ~236 px geometry + kill-switch audit, and 16/16 HTML mockup Puppeteer flows):
+Run the full automated verification suite (static `luau-lsp --strict` typecheck against regenerated `tern.d.luau`, the Seam 2 Lune black-box test suite, 7 isolated live Tern E2E suites including subfolder copy-install + light/dark ~236 px geometry + kill-switch audit, and 16/16 HTML mockup Puppeteer flows):
 
 ```sh
 ./scripts/check.sh
@@ -155,7 +155,7 @@ Every isolated Tern run uses dedicated `/tmp` `TERN_CONFIG_DIR`, `TERN_DAEMON_SO
 
 Individual suites:
 
-- `./scripts/typecheck.sh` — Runs `tern plugin types` and `luau-lsp analyze --platform=standard --definitions=@tern=...` across all 20 `.luau` files under `--!strict`.
+- `./scripts/typecheck.sh` — Runs `tern plugin types` and `luau-lsp analyze --platform=standard --definitions=@tern=...` across all `.luau` files under `tern/` under `--!strict`.
 - `lune run tests/run.luau` — Runs Seam 2 black-box tests against `SessionSidebarCore`, `PersistedStateV1`, and golden CSS snapshots.
 - `./scripts/e2e_tern.sh` — Runs all 7 isolated live Tern E2E suites (`e2e_tern`, `e2e_status`, `e2e_pins`, `e2e_filters`, `e2e_views_search`, `e2e_tab_ops`, and `e2e_audit`).
 - `./scripts/e2e_audit.sh` — Runs the standalone subfolder copy-install (`tern plugin install`, `--force`), zero-hex CSS scan, light/dark ~236 px narrow geometry audit, and Layer 2 kill-switch audit.

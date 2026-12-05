@@ -1,5 +1,5 @@
 --!strict
--- Seam 2 black-box tests for Slice 4 (DEV-1536):
+-- Seam 2 black-box tests for filters, sorting, and visual-order stepping:
 -- Unified View/Filter & Status cx:pick menus, uniform Host/Status filtering (with multi-pane any-pane matching),
 -- 3-option Sort leaving Pinned untouched, Reset to defaults preserving folds, per-window vs tern.kv persistence,
 -- contextual focused/new-tab exemption & golden-master sidebar-shape CSS, sorted move_tab refusal,
@@ -736,6 +736,44 @@ local cases: { harness.TestCase } = {
 			harness.assert_eq(wg_reset.persisted_dirty, true, "widgetbar Reset persists restored defaults")
 			harness.assert_eq(shaped:get_window_view().sort_by, "manual", "widgetbar Reset restores Manual sort")
 			harness.assert_eq(#shaped:get_window_view().statuses, 6, "widgetbar Reset restores all 6 statuses")
+		end,
+	},
+	{
+		-- Catches user-visible bug: visual-order stepping still hijacks next_tab / previous_tab
+		-- when Layer 2 CSS shaping kill-switch is OFF and the sidebar is back in native order.
+		name = "visual-order stepping delegates natively when Layer 2 kill-switch is off even with active pins, filters, and sort",
+		fn = function()
+			local snap = make_multi_host_workspace()
+			local instance = core.new({
+				schema = 1,
+				onboarding_shown = true,
+				layer2_enabled = false,
+				pins = {
+					{
+						id = "pin-gpu",
+						key = { host_name = "gpu-box", session_name = "Train", tab_name = "GPU-Fail", fallback_title = "omp", fallback_cwd = "/srv", fallback_program = "omp" },
+					},
+				},
+				defaults = {
+					group_by = "host",
+					sort_by = "name",
+					hosts_mode = "online",
+					selected_hosts = {},
+					statuses = { "working", "needs" },
+				},
+			})
+			instance:handle(snap, { kind = "window_start" })
+
+			for _, cmd in { "next_tab", "previous_tab", "next_tab_across_sessions", "previous_tab_across_sessions" } do
+				local out = instance:handle(snap, { kind = "override", id = cmd })
+				harness.assert_eq(out.override_handled, false, cmd .. " must delegate natively when Layer 2 is off")
+				harness.assert_eq(#out.effects, 0, cmd .. " emits zero effects when Layer 2 is off")
+			end
+
+			-- Turning Layer 2 back ON re-enables visual-order stepping.
+			instance:handle(snap, { kind = "command", id = "toggle_layer2" })
+			local resumed = instance:handle(snap, { kind = "override", id = "next_tab_across_sessions" })
+			harness.assert_eq(resumed.override_handled, true, "next_tab_across_sessions resumes once Layer 2 is toggled back on")
 		end,
 	},
 }

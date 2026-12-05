@@ -1,5 +1,5 @@
 --!strict
--- Seam 2 black-box tests for Slice 5 (DEV-1538):
+-- Seam 2 black-box tests for Group view, Activity view, and 5-field Search:
 -- Layer 1 Group view (F14), Status/Activity view with 2-line descriptions & P10 pin/unpin
 -- (S4, F15, S12-S13, P10), Activity toggle memory, and 5-field Search sessions (F6, F30-F33, S14, S18).
 
@@ -546,7 +546,7 @@ local cases: { harness.TestCase } = {
 				harness.assert_true(string.find(lbl, "pytest-runner", 1, true) ~= nil and string.find(lbl, "eval-loop", 1, true) ~= nil, "PickItem.label includes all pane titles: " .. gpu_work_item.label)
 			end
 
-			-- 2. Pure search_picker.filter_matches tests all 5 fields case-insensitively + multi-token + Escape/clear + empty states
+			-- 2. Lower-level seam: live Tern cx:pick filters client-side on PickItem.label, so we call search_picker.filter_matches directly to cover the 5-field matcher edge cases.
 			local summary = instance:get_status_summary()
 			local view = instance:get_window_view()
 			local resolution = pins.resolve(instance:get_persisted_state().pins, snap, nil)
@@ -652,6 +652,99 @@ local cases: { harness.TestCase } = {
 				},
 				"Search Enter switches session and focuses target pane without mutating Tern's saved folds"
 			)
+		end,
+	},
+	{
+		-- Catches user-visible bug: single-host Search clutters every PickItem.label with the local machine hostname,
+		-- or suppressing the redundant single-host label breaks multi-host Search labels / hostname matching.
+		name = "single-host Search omits redundant local hostname from PickItem.label while multi-host Search keeps remote hostnames",
+		fn = function()
+			local single_snap: Snapshot = {
+				now_ms = 1700000000000,
+				hosts = {
+					{
+						id = 1,
+						name = "workstation-local",
+						kind = "local",
+						state = "connected",
+						current = true,
+						sessions = { 10 },
+						panes = { 101, 102 },
+					},
+				},
+				sessions = {
+					{ id = 10, name = "Platform", host = 1, current = true, locked = false, tabs = 2 },
+				},
+				tabs = {
+					{ id = 1, session = 10, position = 1, pane = 101, name = "API-migration", cwd = "/repo", program = "omp", title = "omp", panes = 1, busy = false },
+					{ id = 2, session = 10, position = 2, pane = 102, name = "Release-notes", cwd = "/repo", program = "zsh", title = "zsh", panes = 1, busy = false },
+				},
+				panes = {
+					{ pane = 101, tab = 1, title = "omp", cwd = "/repo", program = "omp", busy = false, kind = "agent", focused = true, alert = false },
+					{ pane = 102, tab = 2, title = "zsh", cwd = "/repo", program = "zsh", busy = false, kind = "terminal", focused = false, alert = false },
+				},
+				agents = {
+					{ pane = 101, command = "omp", cwd = "/repo", state = "idle" },
+				},
+				focused_pane = 101,
+			}
+
+			local single_core = core.new({
+				schema = 1,
+				onboarding_shown = true,
+				pins = {
+					{
+						id = "pin-api",
+						key = {
+							host_name = "workstation-local",
+							session_name = "Platform",
+							tab_name = "API-migration",
+							fallback_title = "omp",
+							fallback_cwd = "/repo",
+							fallback_program = "omp",
+						},
+					},
+				},
+			})
+			single_core:handle(single_snap, { kind = "window_start" })
+			local single_out = single_core:handle(single_snap, { kind = "command", id = "search_sessions" })
+			local single_req = find_pick_request(single_out.effects, "search_sessions")
+			harness.assert_eq(#single_req.items, 2, "single-host search lists pinned + ordinary tab")
+			for _, item in single_req.items do
+				harness.assert_true(
+					string.find(string.lower(item.label), "workstation-local", 1, true) == nil,
+					"single-host PickItem.label must omit redundant local hostname: " .. item.label
+				)
+			end
+
+			-- Lower-level seam: filter_matches still matches host_term even when single-host omits it from PickItem.label.
+			local single_summary = single_core:get_status_summary()
+			local single_view = single_core:get_window_view()
+			local single_res = pins.resolve(single_core:get_persisted_state().pins, single_snap, nil)
+			local single_eval = filters.evaluate(single_snap, single_view, single_summary, single_res, filters.new_tracker())
+			local host_match = search_picker.filter_matches(single_snap, single_view, single_summary, single_res, single_eval, "workstation-local")
+			harness.assert_eq(#host_match.matches, 2, "single-host filter_matches still matches host_term")
+
+			-- Multi-host Search keeps remote hostname ("gpu-box") in PickItem.label.
+			local multi_snap = make_multi_host_workspace()
+			local multi_core = core.new({ schema = 1, onboarding_shown = true })
+			multi_core:handle(multi_snap, { kind = "window_start" })
+			local multi_out = multi_core:handle(multi_snap, { kind = "command", id = "search_sessions" })
+			local multi_req = find_pick_request(multi_out.effects, "search_sessions")
+			local gpu_item: PickChoiceProjection? = nil
+			for _, item in multi_req.items do
+				if item.id == "open_tab:6" then
+					gpu_item = item
+					break
+				end
+			end
+			harness.assert_true(gpu_item ~= nil, "multi-host GPU-Work item present")
+			if gpu_item ~= nil then
+				harness.assert_true(
+					string.find(string.lower(gpu_item.label), "gpu-box", 1, true) ~= nil,
+					"multi-host PickItem.label keeps gpu-box hostname: " .. gpu_item.label
+				)
+			end
 		end,
 	},
 }
