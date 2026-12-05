@@ -21,6 +21,32 @@ ctl() {
   printf '%s' "$out"
 }
 
+split_right_ready() {
+  local expected_panes="$1"
+  local prev_pane="$2"
+  ctl plugins run split_right >/dev/null
+  local last_state=""
+  for _ in $(seq 1 50); do
+    last_state="$(ctl state)"
+    if node -e '
+const st = JSON.parse(process.argv[1]);
+const expected = Number(process.argv[2]);
+const prevPane = Number(process.argv[3]);
+const ok = Array.isArray(st.panes)
+  && st.panes.length === expected
+  && st.focused != null
+  && st.focused.id !== prevPane
+  && st.focused.prompt === true;
+process.exit(ok ? 0 : 1);
+' "$last_state" "$expected_panes" "$prev_pane"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "[e2e-tab-ops] Timed out waiting for split_right (expected panes=$expected_panes, prev_pane=$prev_pane): $last_state" >&2
+  return 1
+}
+
 cleanup() {
   if [ -S "$CTL" ]; then
     tern ctl --control "$CTL" quit >/dev/null 2>&1 || true
@@ -306,8 +332,9 @@ echo "[e2e-tab-ops] 3. Verifying 2-pane split tab refusal toast without mutating
 ctl tab new >/dev/null
 sleep 0.35
 ctl rename "SplitTab" >/dev/null
-ctl split right >/dev/null
-sleep 0.35
+SPLIT_PANE_1="$(ctl state | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).focused.id)')"
+split_right_ready 2 "$SPLIT_PANE_1"
+sleep 0.25
 
 ctl plugins run plugin.session-sidebar.move_tab_to_session >/dev/null
 sleep 0.35

@@ -42,6 +42,32 @@ focused_pane() {
   tern ctl --control "$CTL" state | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(s.focused.id);'
 }
 
+split_right_ready() {
+  local expected_panes="$1"
+  local prev_pane="$2"
+  ctl plugins run split_right >/dev/null
+  local last_state=""
+  for _ in $(seq 1 50); do
+    last_state="$(ctl state)"
+    if node -e '
+const st = JSON.parse(process.argv[1]);
+const expected = Number(process.argv[2]);
+const prevPane = Number(process.argv[3]);
+const ok = Array.isArray(st.panes)
+  && st.panes.length === expected
+  && st.focused != null
+  && st.focused.id !== prevPane
+  && st.focused.prompt === true;
+process.exit(ok ? 0 : 1);
+' "$last_state" "$expected_panes" "$prev_pane"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "[e2e-views-search] Timed out waiting for split_right (expected panes=$expected_panes, prev_pane=$prev_pane): $last_state" >&2
+  return 1
+}
+
 pick_item_by_text() {
   local needle="$1"
   local delta="NOT_FOUND"
@@ -164,8 +190,7 @@ ctl session new "HiddenGroup" >/dev/null
 sleep 0.35
 ctl rename "Folded-Work" >/dev/null
 FOLDED_PANE_1="$(focused_pane)"
-ctl split right >/dev/null
-sleep 0.4
+split_right_ready 2 "$FOLDED_PANE_1"
 ctl type "$ROOT/set_title.sh" >/dev/null
 ctl key Enter >/dev/null
 sleep 0.5
