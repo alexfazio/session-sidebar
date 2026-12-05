@@ -116,6 +116,10 @@ function M.append_pinned_card_rows(
 		tone = if persisted.pinned_collapsed or visible_count == 0 then "muted" else "accent",
 		actions = {
 			{
+				id = "toggle_pin",
+				label = if resolution.focused_pin_index ~= nil then "Unpin tab" else "Pin tab",
+			},
+			{
 				id = "toggle_pinned_collapsed",
 				label = if persisted.pinned_collapsed then "Expand" else "Collapse",
 			},
@@ -336,6 +340,30 @@ function M.handle_pick_choice(
 	elseif string.sub(choice_id, 1, 4) == "act:" then
 		run_action(string.sub(choice_id, 5), nil)
 		return false, false
+	end
+	return false, false
+end
+
+function M.handle_widget_row_action(
+	action_id: string,
+	row_id: string,
+	persisted: PersistedStateV1,
+	resolution: PinResolution,
+	effects: { Effect }
+): (boolean, boolean)
+	local target = M.resolve_pin_from_row_id(resolution.resolved, row_id)
+	if target == nil then
+		return false, false
+	end
+	if action_id == "pin_jump" then
+		M.emit_jump_effects(effects, target, resolution.current_session_id)
+		return true, false
+	elseif action_id == "pin_unpin" then
+		return true, pins.unpin_by_id(persisted.pins, target.pin_id)
+	elseif action_id == "pin_up" then
+		return true, pins.move_by_id(persisted.pins, target.pin_id, "up")
+	elseif action_id == "pin_down" then
+		return true, pins.move_by_id(persisted.pins, target.pin_id, "down")
 	end
 	return false, false
 end

@@ -150,8 +150,8 @@ sleep 0.2
 KV_PATH="$ROOT/cfg/plugin-data/session-sidebar/kv.json"
 AUDIT_KV="$ROOT/cfg/plugin-data/e2e-audit/kv.json"
 
-# 1. Keybind audit + native action preservation across all 13 registered plugin commands and 10 native actions.
-echo "[e2e-tab-ops] 1. Auditing all 13 plugin default keybinds and 10 untouched native Tern actions..."
+# 1. Keybind audit + native action preservation across all 17 registered plugin commands and 10 native actions.
+echo "[e2e-tab-ops] 1. Auditing all 17 plugin default keybinds and 10 untouched native Tern actions..."
 tern ctl --control "$CTL" plugins run plugin.e2e-audit.audit_keybinds >/dev/null
 sleep 0.25
 node -e '
@@ -169,6 +169,10 @@ const expectedChords = {
   unpin_all: "ctrl+alt+u",
   toggle_layer2: "ctrl+alt+l",
   manage_pinned: "ctrl+alt+o",
+  view_filter_menu: "ctrl+alt+v",
+  status_filter: "ctrl+alt+s",
+  toggle_activity: "ctrl+alt+a",
+  search_sessions: "ctrl+alt+q",
   move_tab_to_session: "ctrl+alt+r",
   close_other_tabs: "ctrl+alt+w",
 };
@@ -484,4 +488,4 @@ for logf in "${LOG_FILES[@]}"; do
   fi
 done
 
-echo "Tern Tab Ops & Keybind Audit E2E passed (13/13 plugin keybinds, 10/10 native actions untouched, lossless 1-pane pinned move, 2-pane refusal toast, idle & waiting close_other_tabs, zero log warnings)."
+echo "Tern Tab Ops & Keybind Audit E2E passed (17/17 plugin keybinds, 10/10 native actions untouched, lossless 1-pane pinned move, 2-pane refusal toast, idle & waiting close_other_tabs, zero log warnings)."

@@ -261,5 +261,8 @@ echo "Tern E2E passed (manifest, #widgetbar, onboarding one-shot, kv.json [], se
 # Run Slice 4 (DEV-1536) View/Filter menu, Host/Status filters, 3-option Sort, and visual-order stepping E2E
 "$ROOT_DIR/scripts/e2e_filters.sh"
 
-# Run Slice 6 (DEV-1537) 1-pane Move tab to session, safe Close other tabs, and keybind audit E2E
+# Run Slice 5 (DEV-1538) Group view, Activity view, P10 pin, toggle memory, and 5-field Search E2E
+"$ROOT_DIR/scripts/e2e_views_search.sh"
+
+# Run Slice 6 (DEV-1537) 1-pane Move tab to session, safe Close other tabs, and 17-command keybind audit E2E
 "$ROOT_DIR/scripts/e2e_tab_ops.sh"

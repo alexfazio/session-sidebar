@@ -267,29 +267,32 @@ function M.handle_pick_result(
 	view: WindowViewState,
 	persisted: PersistedStateV1,
 	effects: { Effect }
-): (boolean, boolean)
+): (boolean, boolean, ("group" | "status")?)
 	if pick_kind ~= "view_filter_menu" and pick_kind ~= "status_filter" then
-		return false, false
+		return false, false, nil
 	end
 
-	local function apply_group(g: GroupBy): (boolean, boolean)
+	local function apply_group(g: GroupBy): (boolean, boolean, ("group" | "status")?)
 		filters.set_group_by(view, persisted, g)
+		if g == "group" or g == "status" then
+			return true, true, g
+		end
 		table.insert(effects, {
 			kind = "toast",
 			level = "info",
 			text = "Group by: " .. (filters.GROUP_LABEL[g] or g),
 		})
-		return true, true
+		return true, true, nil
 	end
 
-	local function apply_sort(s: SortBy): (boolean, boolean)
+	local function apply_sort(s: SortBy): (boolean, boolean, ("group" | "status")?)
 		filters.set_sort_by(view, persisted, s)
 		table.insert(effects, {
 			kind = "toast",
 			level = "info",
 			text = "Sort by: " .. (filters.SORT_LABEL[s] or s),
 		})
-		return true, true
+		return true, true, nil
 	end
 
 	if choice_id == "group:host" then
@@ -359,7 +362,7 @@ function M.handle_pick_result(
 		return true, true
 	end
 
-	return false, false
+	return false, false, nil
 end
 
 return M

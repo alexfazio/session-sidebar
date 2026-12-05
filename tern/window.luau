@@ -321,6 +321,10 @@ register_command("close_other_tabs", "Session Sidebar: Close other tabs in sessi
 register_command("view_filter_menu", "Session Sidebar: Open View / Filter menu", "sidebar", "ctrl+alt+v")
 register_command("status_filter", "Session Sidebar: Filter by status…", "eye", "ctrl+alt+s")
 
+-- Slice 5 (DEV-1538): Activity view toggle & 5-field Search sessions.
+register_command("toggle_activity", "Session Sidebar: Toggle Activity view", "eye", "ctrl+alt+a")
+register_command("search_sessions", "Session Sidebar: Search sessions", "search", "ctrl+alt+q")
+
 -- Minimal documented tern.override set (leaving native `inbox` and `new_tab` untouched).
 tern.override("next_tab", function(cx: WindowCx): boolean?
 	local outputs = dispatch(cx, { kind = "override", id = "next_tab" })

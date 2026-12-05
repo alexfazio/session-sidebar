@@ -2,17 +2,21 @@
 -- Pure SessionSidebarCore (zero tern.* or cx.* references).
 -- Orchestrates Slice 2 status/marks/triage, Slice 3 pins/Layer 2 CSS, Slice 4 view/filters/sort/stepping, and Slice 6 tab ops.
 
+local activity_picker = require("./activity_picker")
 local css_marks = require("./css_marks")
 local css_shape = require("./css_shape")
 local filters = require("./filters")
 local persistence = require("./persistence")
 local pins = require("./pins")
 local pins_ui = require("./pins_ui")
+local search_picker = require("./search_picker")
 local status = require("./status")
+local status_ui = require("./status_ui")
 local stepping = require("./stepping")
 local tab_ops = require("./tab_ops")
 local types = require("./types")
 local view_menu = require("./view_menu")
+local views_picker = require("./views_picker")
 local widget_view = require("./widget_view")
 
 type PersistedStateV1 = types.PersistedStateV1
@@ -21,10 +25,8 @@ type Snapshot = types.Snapshot
 type CoreEvent = types.CoreEvent
 type CoreOutputs = types.CoreOutputs
 type Effect = types.Effect
-type PickChoiceProjection = types.PickChoiceProjection
 type WidgetViewProjection = types.WidgetViewProjection
 type ArrayTagger = types.ArrayTagger
-type DerivedTabStatus = types.DerivedTabStatus
 type StatusSummary = types.StatusSummary
 type StatusTracker = status.StatusTracker
 type FilterTracker = filters.FilterTracker
@@ -50,6 +52,7 @@ type InternalCore = SessionSidebarCore & {
 	_marks_css_applied: boolean,
 	_sidebar_shape_css: string,
 	_tab_pin_bindings: { [number]: TabPinBinding },
+	_activity_other_expanded: boolean,
 }
 
 local Core = {}
@@ -65,112 +68,6 @@ local function initial_status_summary(): StatusSummary
 		markable_tabs = {},
 		unseen_done_panes = {},
 	}
-end
-
-local function current_session_id(snapshot: Snapshot): number?
-	for _, s in snapshot.sessions do
-		if s.current then
-			return s.id
-		end
-	end
-	return nil
-end
-
-local function focused_tab_from_summary(summary: StatusSummary): DerivedTabStatus?
-	for _, tab in summary.tabs do
-		if tab.is_focused then
-			return tab
-		end
-	end
-	return nil
-end
-
-local function emit_status_jump(effects: { Effect }, snapshot: Snapshot, target: DerivedTabStatus)
-	local cur_session = current_session_id(snapshot)
-	if cur_session == nil or target.session_id ~= cur_session then
-		table.insert(effects, { kind = "switch_session", session_id = target.session_id })
-	end
-	table.insert(effects, { kind = "focus_pane", pane_id = target.target_pane_id })
-end
-
-local function parse_tab_id_from_key(key: string): number?
-	local digits = string.match(key, "^[wd]:(%d+)$") or string.match(key, "^tab:(%d+)$")
-	return if digits ~= nil then tonumber(digits) else nil
-end
-
-local function build_mark_seen_pick_items(snapshot: Snapshot, summary: StatusSummary): { PickChoiceProjection }
-	local items: { PickChoiceProjection } = {}
-	local multi_host = #snapshot.hosts > 1
-	for _, tab in summary.markable_tabs do
-		local status_label = status.STATUS_LABEL[tab.status] or "Unseen"
-		local location = if multi_host then tab.host_name .. "/" .. tab.session_name else tab.session_name
-		local detail_parts: { string } = { status_label, location }
-		local age = status.format_age(tab.state_changed_epoch_ms, snapshot.now_ms)
-		if age ~= nil then
-			table.insert(detail_parts, age)
-		end
-		local icon = if tab.status == "needs" then "warn" elseif tab.status == "failed" then "x-circle" else "check"
-		table.insert(items, {
-			id = "tab:" .. status.format_id(tab.tab_id),
-			label = tab.display_name,
-			detail = table.concat(detail_parts, " · "),
-			group = status_label,
-			icon = icon,
-			current = tab.is_focused,
-		})
-	end
-	return items
-end
-
-local function handle_waiting_jump(
-	self: InternalCore,
-	snapshot: Snapshot,
-	summary: StatusSummary,
-	direction: "next" | "previous",
-	effects: { Effect }
-)
-	local focused = focused_tab_from_summary(summary)
-	local focused_tab_id = if focused ~= nil then focused.tab_id else nil
-	local target = self._status_tracker:pick_waiting_target(summary, focused_tab_id, direction)
-	if target == nil then
-		table.insert(effects, { kind = "toast", level = "info", text = "No waiting or failed sessions" })
-		return
-	end
-	emit_status_jump(effects, snapshot, target)
-end
-
-local function handle_mark_seen_command(
-	self: InternalCore,
-	snapshot: Snapshot,
-	summary: StatusSummary,
-	effects: { Effect }
-): boolean
-	local focused = focused_tab_from_summary(summary)
-	if focused ~= nil and (focused.has_unseen or focused.has_dismissible_alert) then
-		local changed, dirty, name = self._status_tracker:mark_tab_seen(snapshot, focused.tab_id, self._persisted)
-		if changed then
-			table.insert(effects, { kind = "toast", level = "info", text = "Marked " .. (name or focused.display_name) .. " seen" })
-		end
-		return dirty
-	end
-
-	local pick_items = build_mark_seen_pick_items(snapshot, summary)
-	if #pick_items == 0 then
-		table.insert(effects, { kind = "toast", level = "info", text = "No unseen Done or Failed tabs to mark seen" })
-		return false
-	end
-
-	table.insert(effects, {
-		kind = "pick",
-		request = {
-			kind = "mark_seen",
-			placeholder = "Mark tab seen / dismiss…",
-			icon = "check",
-			action = "mark seen",
-			items = pick_items,
-		},
-	})
-	return false
 end
 
 function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEvent): CoreOutputs
@@ -233,28 +130,42 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 		elseif action_id == "reset_defaults" then
 			action_handled = true
 			filters.reset_to_defaults(self._view, self._persisted)
+			self._activity_other_expanded = false
 			persisted_dirty = true
 			table.insert(effects, { kind = "toast", level = "info", text = "Reset sidebar view and filters to defaults" })
+		elseif action_id == "toggle_activity" then
+			action_handled = true
+			local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+			if activity_picker.handle_toggle_activity(snapshot, self._view, self._persisted, summary, resolution, eval_now, self._activity_other_expanded, effects) then
+				persisted_dirty = true
+			end
+		elseif action_id == "search_sessions" then
+			action_handled = true
+			local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+			table.insert(effects, {
+				kind = "pick",
+				request = search_picker.build_search_picker(snapshot, self._view, summary, resolution, eval_now),
+			})
 		elseif action_id == "next_waiting" then
 			action_handled = true
-			handle_waiting_jump(self, snapshot, summary, "next", effects)
+			status_ui.handle_waiting_jump(self._status_tracker, snapshot, summary, "next", effects)
 		elseif action_id == "previous_waiting" then
 			action_handled = true
-			handle_waiting_jump(self, snapshot, summary, "previous", effects)
+			status_ui.handle_waiting_jump(self._status_tracker, snapshot, summary, "previous", effects)
 		elseif action_id == "jump" and row_id ~= nil then
-			local tab_id = parse_tab_id_from_key(row_id)
+			local tab_id = status_ui.parse_tab_id_from_key(row_id)
 			local target = if tab_id ~= nil then summary.by_tab_id[tab_id] else nil
 			if target ~= nil then
 				action_handled = true
-				emit_status_jump(effects, snapshot, target)
+				status_ui.emit_tab_jump(effects, snapshot, target, nil)
 			end
 		elseif action_id == "mark_seen" then
 			action_handled = true
-			local tab_id = if row_id ~= nil then parse_tab_id_from_key(row_id) else nil
+			local tab_id = if row_id ~= nil then status_ui.parse_tab_id_from_key(row_id) else nil
 			if tab_id ~= nil then
 				mark_tab_by_id(tab_id)
 			else
-				if handle_mark_seen_command(self, snapshot, summary, effects) then
+				if status_ui.handle_mark_seen_command(self._status_tracker, snapshot, summary, self._persisted, effects) then
 					persisted_dirty = true
 				end
 				needs_status_recompute = true
@@ -316,30 +227,13 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 				refresh_resolution()
 			end
 		elseif row_id ~= nil then
-			local target = pins_ui.resolve_pin_from_row_id(resolution.resolved, row_id)
-			if target ~= nil then
-				if action_id == "pin_jump" then
-					action_handled = true
-					pins_ui.emit_jump_effects(effects, target, resolution.current_session_id)
-				elseif action_id == "pin_unpin" then
-					action_handled = true
-					if pins.unpin_by_id(self._persisted.pins, target.pin_id) then
-						persisted_dirty = true
-						refresh_resolution()
-					end
-				elseif action_id == "pin_up" then
-					action_handled = true
-					if pins.move_by_id(self._persisted.pins, target.pin_id, "up") then
-						persisted_dirty = true
-						refresh_resolution()
-					end
-				elseif action_id == "pin_down" then
-					action_handled = true
-					if pins.move_by_id(self._persisted.pins, target.pin_id, "down") then
-						persisted_dirty = true
-						refresh_resolution()
-					end
-				end
+			local handled, dirty = pins_ui.handle_widget_row_action(action_id, row_id, self._persisted, resolution, effects)
+			if handled then
+				action_handled = true
+			end
+			if dirty then
+				persisted_dirty = true
+				refresh_resolution()
 			end
 		end
 	end
@@ -374,20 +268,73 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 		end
 	elseif event.kind == "pick_result" then
 		if event.pick_kind == "mark_seen" and event.choice_id ~= nil then
-			local tab_id = parse_tab_id_from_key(event.choice_id)
+			local tab_id = status_ui.parse_tab_id_from_key(event.choice_id)
 			if tab_id ~= nil then
 				action_handled = true
 				mark_tab_by_id(tab_id)
 			end
 		elseif event.pick_kind == "view_filter_menu" or event.pick_kind == "status_filter" then
 			if event.choice_id ~= nil then
-				local handled, dirty = view_menu.handle_pick_result(event.pick_kind, event.choice_id, snapshot, self._view, self._persisted, effects)
+				local handled, dirty, open_view =
+					view_menu.handle_pick_result(event.pick_kind, event.choice_id, snapshot, self._view, self._persisted, effects)
 				if handled then
 					action_handled = true
 				end
 				if dirty then
 					persisted_dirty = true
 				end
+				if open_view == "group" then
+					local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+					table.insert(effects, {
+						kind = "pick",
+						request = views_picker.build_group_view(snapshot, self._view, summary, resolution, eval_now),
+					})
+				elseif open_view == "status" then
+					local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+					table.insert(effects, {
+						kind = "pick",
+						request = activity_picker.build_activity_view(snapshot, self._view, summary, eval_now, self._activity_other_expanded),
+					})
+				end
+				if event.choice_id == "act:reset_defaults" then
+					self._activity_other_expanded = false
+				end
+			end
+		elseif event.pick_kind == "group_view" then
+			action_handled = event.choice_id == nil
+				or views_picker.handle_open_choice(event.choice_id, snapshot, summary, resolution, effects)
+		elseif event.pick_kind == "search_sessions" then
+			self._view.search_query = ""
+			action_handled = event.choice_id == nil
+				or views_picker.handle_open_choice(event.choice_id, snapshot, summary, resolution, effects)
+		elseif event.pick_kind == "activity_view" or event.pick_kind == "activity_pin_toggle" then
+			local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+			local handled, dirty, pins_changed, next_other = activity_picker.handle_pick_result(
+				event.pick_kind,
+				event.choice_id,
+				snapshot,
+				self._view,
+				self._persisted,
+				summary,
+				resolution,
+				eval_now,
+				self._activity_other_expanded,
+				effects
+			)
+			self._activity_other_expanded = next_other
+			if handled then
+				action_handled = true
+			end
+			if dirty then
+				persisted_dirty = true
+			end
+			if pins_changed then
+				refresh_resolution()
+				local updated_eval = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+				table.insert(effects, {
+					kind = "pick",
+					request = activity_picker.build_activity_view(snapshot, self._view, summary, updated_eval, self._activity_other_expanded),
+				})
 			end
 		elseif event.pick_kind == "manage_pinned" and event.choice_id ~= nil then
 			local handled, dirty = pins_ui.handle_pick_choice(event.choice_id, self._persisted, resolution, effects, run_action)
@@ -488,6 +435,7 @@ function Core.new(raw_persisted: any?): SessionSidebarCore
 		_marks_css_applied = false,
 		_sidebar_shape_css = "",
 		_tab_pin_bindings = {},
+		_activity_other_expanded = false,
 	}, CoreMeta) :: any
 	return instance :: SessionSidebarCore
 end

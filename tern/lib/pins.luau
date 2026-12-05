@@ -374,6 +374,12 @@ function M.resolve(
 	}
 end
 
+function M.pin_tab(pins: { PinEntry }, host_name: string, session_name: string, tab: TabSnapshot): (boolean, string)
+	local key = M.build_composite_key(host_name, session_name, tab)
+	table.insert(pins, { id = next_pin_id(pins), key = key })
+	return true, M.display_label_for_key(key)
+end
+
 function M.toggle_focused(
 	pins: { PinEntry },
 	resolution: PinResolution
@@ -387,13 +393,13 @@ function M.toggle_focused(
 		local removed = table.remove(pins, existing_idx)
 		return true, "unpinned", if removed ~= nil then M.display_label_for_key(removed.key) else nil
 	end
-	local key = M.build_composite_key(
+	local _added, label = M.pin_tab(
+		pins,
 		resolution.focused_host_name or "local",
 		resolution.focused_session_name or "",
 		focused_tab
 	)
-	table.insert(pins, { id = next_pin_id(pins), key = key })
-	return true, "pinned", M.display_label_for_key(key)
+	return true, "pinned", label
 end
 
 function M.unpin_by_id(pins: { PinEntry }, pin_id: string): (boolean, string?)
