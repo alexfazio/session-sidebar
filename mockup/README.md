@@ -5,6 +5,7 @@ This directory archives the finalized interactive HTML reference design and its 
 ## Files
 
 - `session-sidebar-mockup.html`: Standalone interactive HTML reference prototype (includes canned conversation-pane simulation scaffolding).
+- `rex-init-lua-mockup.html`: Standalone interactive HTML end-product mockup showing native Rex for Mac UI driven by `rex/session_sidebar` (`init.lua`) with zero extra TUI panes.
 - `interaction-test-flows.js`: The 16 interaction test flows (`initial`, `navPin`, `agent`, `filters`, `search`, `keysMenu`, `drag`, `views`, `chrome`, `resize`, `rename`, `activity`, `sort`, `icons`, `grouping`, `pinOnce`).
 - `test_flows.js`: Headless Chrome Puppeteer runner executing all 16 flows.
 

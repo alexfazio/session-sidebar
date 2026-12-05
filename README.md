@@ -1,6 +1,6 @@
 # Session Sidebar
 
-**Session Sidebar** is an open-source (MIT) terminal sidebar design and plugin monorepo, shipping first as a desktop-only, window-half-only Luau plugin for [Tern](https://tern.sh) (`id = "session-sidebar"`).
+**Session Sidebar** is an open-source (MIT) terminal sidebar design and plugin monorepo with native desktop implementations for [Tern](https://tern.sh) (`tern/`, Luau plugin) and [Rex](https://www.superlogical.com/rex) (`rex/`, pure `~/.config/rex/init.lua` Lua 5.1 module).
 
 It keeps Tern's native three-level vertical sidebar (**Host › Session › Tab**) while adding five-status agent triage (`Needs you → Failed → Done → Working → Idle` plus `Other`), cross-session pinned tabs lifted once to the top of the sidebar, unified Host/Status filters, 3-mode sorting, an Activity view, 5-field search across folded sessions, lossless single-pane cross-session tab moves, and guarded bulk tab close—with zero screen scraping and zero companion agent hook shims.
 
@@ -139,13 +139,14 @@ Session Sidebar uses a **3-Layer Tern Architecture** that prefers documented SDK
 ## Repository structure
 
 - [`tern/`](tern/README.md) — Installable window-half-only Tern Luau plugin (`plugin.toml`, `window.luau`, and pure `--!strict` core modules under `tern/lib/` with zero `tern.*`/`cx.*` calls).
+- [`rex/`](rex/README.md) — Native Rex Lua 5.1 module (`rex/session_sidebar/`) using only Rex's built-in sidebar, server ordering APIs (`session.move`, `session.move_window`, `session.transfer_window`), Command Palette (`rex.ui.pick` / `rex.ui.input`), and exclusive `sidebar` key mode.
 - [`spec/SPEC.md`](spec/SPEC.md) — Complete build specification.
 - [`spec/wave2-stencil-issues.md`](spec/wave2-stencil-issues.md) — Public release checklist and Wave 2 upstream capability issue drafts for `stencil-hq/tern-sdk`.
-- [`mockup/`](mockup/README.md) — Finalized interactive HTML reference mockup and its 16-flow Puppeteer regression suite.
+- [`mockup/`](mockup/README.md) — Interactive HTML reference mockups (`session-sidebar-mockup.html` + 16-flow Puppeteer suite, and `rex-init-lua-mockup.html` for native Rex UI).
 - [`docs/screenshots/`](docs/screenshots/) — Live Tern 0.9.43 verification screenshots (light, dark narrow filtered, Activity view, 5-field Search, Layer 2 kill-switch off) and cropped mockup target.
-- [`tests/`](tests/) — Seam 2 black-box Luau test suite (`lune run tests/run.luau`) and reviewed golden CSS snapshots under `tests/golden/`.
-- [`scripts/`](scripts/) — Automated validation harness (`typecheck.sh`, `e2e_tern.sh`, `e2e_status.sh`, `e2e_pins.sh`, `e2e_filters.sh`, `e2e_views_search.sh`, `e2e_tab_ops.sh`, `e2e_audit.sh`, `test_mockup.sh`, `check.sh`).
-- [`rex/`](rex/README.md) and [`herdr/`](herdr/README.md) — Reserved placeholders for deferred Rex and Herdr plugins (out of scope for Tern `v0.1`).
+- [`tests/`](tests/) — Seam 2 black-box Luau test suite (`lune run tests/run.luau`), reviewed golden CSS snapshots under `tests/golden/`, and Rex Lua 5.1 tests under `tests/rex/`.
+- [`scripts/`](scripts/) — Automated validation harness (`check.sh` for Tern + mockup, `check_rex.sh` for Rex Lua + live config check).
+- [`herdr/`](herdr/README.md) — Reserved placeholder for a future Herdr implementation.
 
 ---
 
@@ -166,6 +167,19 @@ Individual suites:
 - `./scripts/e2e_tern.sh` — Runs all 7 isolated live Tern E2E suites (`e2e_tern`, `e2e_status`, `e2e_pins`, `e2e_filters`, `e2e_views_search`, `e2e_tab_ops`, and `e2e_audit`).
 - `./scripts/e2e_audit.sh` — Runs the standalone subfolder copy-install (`tern plugin install`, `--force`), zero-hex CSS scan, light/dark ~236 px narrow geometry audit, and Layer 2 kill-switch audit.
 - `./scripts/test_mockup.sh` — Runs all 16 Puppeteer interaction flows against `mockup/session-sidebar-mockup.html`.
+- `./scripts/check_rex.sh` — Runs the Rex Lua 5.1 suite under LuaJIT and Rex's VM (`rex do`), validates `rex config check` against an isolated `REX_CONFIG`, and runs a live read-only Rex fleet smoke check.
+
+---
+
+## Install and use (Rex desktop)
+
+See [`rex/README.md`](rex/README.md) for the full Rex guide, commands, and shortcuts. Quick start:
+
+```sh
+ln -s "$(pwd)/rex/session_sidebar" ~/.config/rex/session_sidebar
+```
+
+Add `require("session_sidebar").setup()` to `~/.config/rex/init.lua`, then run `rex config check && rex config reload`. All 11 commands appear under **Session Sidebar** in Rex's native Command Palette (`⌘⇧P` or `⌘` in the sidebar header) with zero-conflict `ctrl+alt+*` shortcuts and an exclusive `sidebar` key mode (`ctrl+alt+space`).
 
 ---
 
