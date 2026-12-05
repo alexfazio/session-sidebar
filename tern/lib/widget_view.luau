@@ -245,8 +245,8 @@ function M.build(
 			tone = pill_tone,
 			actions = {
 				{ id = "view_filter_menu", label = "View / Filter…" },
-				{ id = "toggle_pin", label = if focused_is_pinned then "Unpin tab" else "Pin tab" },
-				{ id = "manage_pinned", label = "Pinned..." },
+				{ id = "toggle_activity", label = "Activity" },
+				{ id = "search_sessions", label = "Search" },
 			},
 		}),
 	}
@@ -365,6 +365,8 @@ function M.build(
 	local footer_actions: { WidgetCardButtonView } = {}
 	if pinned_count > 0 then
 		table.insert(footer_actions, { id = "unpin_all", label = "Unpin all" })
+	else
+		table.insert(footer_actions, { id = "toggle_pin", label = "Pin tab" })
 	end
 	table.insert(footer_actions, {
 		id = "toggle_layer2",

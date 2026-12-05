@@ -222,6 +222,8 @@ local function sort_filtered_tabs(list: { FilteredTab }, sort_by: SortBy)
 	end
 end
 
+M.sort_tabs = sort_filtered_tabs
+
 function M.evaluate(
 	snapshot: Snapshot,
 	view: WindowViewState,
