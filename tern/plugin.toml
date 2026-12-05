@@ -1,7 +1,7 @@
 schema = 1
 id = "session-sidebar"
 name = "Session Sidebar"
-version = "0.1.0"
+version = "0.2.0"
 description = "Session sidebar enhancements: five-status triage, pinned sessions, host/status filters, sorting, and 5-field search."
 icon = "sidebar"
 window = "window.luau"

@@ -79,7 +79,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -256,12 +257,14 @@ tern ctl --control "$CTL" session switch "Default" >/dev/null
 sleep 0.2
 tern ctl --control "$CTL" plugins run previous_tab >/dev/null
 sleep 0.2
-# Ensure Alpha-Wait is focused
+# Ensure Alpha-Wait is focused and still holds its waiting alert (macOS key-window focus can auto-clear alerts visited in steps 1-3)
 CUR="$(focused_pane)"
 if [ "$CUR" != "$ALPHA_WAIT_PANE" ]; then
   tern ctl --control "$CTL" tab 2 >/dev/null
   sleep 0.25
 fi
+tern ctl --control "$CTL" alert waiting ApproveAlpha >/dev/null
+sleep 0.35
 
 echo "[e2e-filters] 4. Opening status_filter cx:pick -> isolating Needs you -> verifying uniform hiding + #widgetbar indicator..."
 # Clear all statuses, then toggle Needs you on
@@ -286,24 +289,54 @@ if (!labels.some((l) => l.startsWith("Alpha-Wait")) || !labels.some((l) => l.sta
   throw new Error("Expected Alpha-Wait and Beta-Z visible under Needs you filter, got: " + JSON.stringify(labels));
 }
 const wText = (widget.nodes || []).map((n) => n.text || "").join(" ");
-if (!wText.includes("2 waiting") || !wText.includes("Filtered")) {
-  throw new Error("Expected #widgetbar to show both live 2 waiting count and Filtered indicator, got: " + wText);
+if (!wText.includes("2") || !wText.includes("Filtered")) {
+  throw new Error("Expected #widgetbar to show both live 2 waiting count (Eye) and Filtered (Filter), got: " + wText);
 }
 ' "$ROWS_FILT" "$WIDGET_FILT"
 
-# Open #widgetbar hover card and verify View / Filter…, Filtered row, and Reset button render cleanly
-tern ctl --control "$CTL" widgets card session-sidebar/sidebar >/dev/null
+# Open Filter #widgetbar hover card, verify mockup menu rows render cleanly, and test 1-click inline Sort without a modal picker
+tern ctl --control "$CTL" widgets card session-sidebar/filter >/dev/null
 sleep 0.3
 CARD_FILT="$(tern ctl --control "$CTL" tree ".wgc .wgc-row")"
 node -e '
 const card = JSON.parse(process.argv[1]);
 const text = (card.nodes || []).map((n) => n.text || "").join(" ");
-for (const expected of ["View / Filter…", "Filtered", "Needs you", "Reset"]) {
+for (const expected of ["Group by", "Sort by", "Hosts", "Status", "Needs", "Sessions", "Reset"]) {
   if (!text.includes(expected)) {
-    throw new Error("Expected #widgetbar card to render \"" + expected + "\", got: " + text);
+    throw new Error("Expected Filter widget card to render \"" + expected + "\", got: " + text);
   }
 }
 ' "$CARD_FILT"
+CARD_BTNS="$(tern ctl --control "$CTL" tree "button.wgc-plugin-act")"
+AZ_COORDS="$(node -e '
+const tree = JSON.parse(process.argv[1]);
+const btn = (tree.nodes || []).find((n) => String(n.text || "").includes("A–Z"));
+if (!btn || !Array.isArray(btn.rect)) throw new Error("Inline A–Z button not found in Filter card: " + JSON.stringify(tree.nodes));
+console.log(Math.round(btn.rect[0] + btn.rect[2] / 2) + " " + Math.round(btn.rect[1] + btn.rect[3] / 2));
+' "$CARD_BTNS")"
+# shellcheck disable=SC2086
+tern ctl --control "$CTL" click $AZ_COORDS >/dev/null
+sleep 0.35
+CARD_AFTER_AZ="$(tern ctl --control "$CTL" tree ".wgc .wgc-row")"
+STATE_AFTER_AZ="$(tern ctl --control "$CTL" state)"
+node -e '
+const card = JSON.parse(process.argv[1]);
+const st = JSON.parse(process.argv[2]);
+if (st.picker !== null) throw new Error("Inline A–Z click must not open a modal picker");
+const sortRow = (card.nodes || []).find((n) => String(n.text || "").includes("Sort by"));
+if (!sortRow || !String(sortRow.text || "").includes("✓ A–Z")) {
+  throw new Error("Expected Sort by row to mark ✓ A–Z in place: " + JSON.stringify(card.nodes));
+}
+' "$CARD_AFTER_AZ" "$STATE_AFTER_AZ"
+MAN_COORDS="$(node -e '
+const tree = JSON.parse(process.argv[1]);
+const btn = (tree.nodes || []).find((n) => String(n.text || "").includes("Manual"));
+if (!btn || !Array.isArray(btn.rect)) throw new Error("Inline Manual button not found in Filter card");
+console.log(Math.round(btn.rect[0] + btn.rect[2] / 2) + " " + Math.round(btn.rect[1] + btn.rect[3] / 2));
+' "$(tern ctl --control "$CTL" tree "button.wgc-plugin-act")")"
+# shellcheck disable=SC2086
+tern ctl --control "$CTL" click $MAN_COORDS >/dev/null
+sleep 0.3
 tern ctl --control "$CTL" widgets card >/dev/null || true
 sleep 0.2
 
@@ -362,7 +395,7 @@ if (rows.count !== 6) {
   throw new Error("Expected all 6 tabs visible natively after Layer 2 kill-switch, got " + rows.count);
 }
 const wText = (widget.nodes || []).map((n) => n.text || "").join(" ");
-if (!wText.includes("2 waiting") || !wText.includes("Filtered")) {
+if (!wText.includes("2") || !wText.includes("Filtered")) {
   throw new Error("Expected Layer 1 #widgetbar to stay active while Layer 2 off, got: " + wText);
 }
 ' "$CSS_OFF" "$ROWS_L1" "$WIDGET_L1"

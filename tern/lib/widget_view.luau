@@ -1,9 +1,11 @@
 --!strict
--- Pure #widgetbar WidgetView projection builder combining Slice 2 live attention counts
--- & Waiting/Failed/Done triage rows with Slice 3 Pinned rows and Layer 2 controls,
--- strictly enforcing Tern's WidgetCardRow limits (<= 32 rows, <= 200 chars, <= 3 actions).
+-- Pure #widgetbar projection builder for Session Sidebar's two mockup-matched widgets:
+--   1. `session-sidebar/filter` (Filter & View menu card via filter_widget.luau)
+--   2. `session-sidebar/activity` (Eye toggle pill + live attention triage & Pinned rows)
+-- Strictly enforces Tern's WidgetCardRow limits (<= 32 rows, <= 200 bytes UTF-8, <= 3 actions).
 -- Zero tern.* or cx.* calls.
 
+local filter_widget = require("./filter_widget")
 local filters = require("./filters")
 local pins = require("./pins")
 local pins_ui = require("./pins_ui")
@@ -66,7 +68,7 @@ local function clamp_bytes(text: string, max_bytes: number): string
 	return string.sub(text, 1, cutoff) .. "..."
 end
 
-local function sanitize_row(row: WidgetCardRowView): WidgetCardRowView
+function M.sanitize_row(row: WidgetCardRowView): WidgetCardRowView
 	local safe_id: string? = nil
 	if row.id ~= nil and row.id ~= "" then
 		safe_id = clamp_bytes(row.id, MAX_ID_BYTES)
@@ -127,7 +129,7 @@ local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi
 		elseif tab.status == "failed" then "error"
 		else "ok"
 
-	return sanitize_row({
+	return M.sanitize_row({
 		id = prefix .. status.format_id(tab.tab_id),
 		text = table.concat(text_parts, " · "),
 		tone = tone,
@@ -138,26 +140,12 @@ local function format_attention_row(tab: DerivedTabStatus, now_ms: number, multi
 	})
 end
 
-local function build_fingerprint(
-	view: WidgetViewProjection,
-	persisted: PersistedStateV1,
-	win_view: WindowViewState,
-	eval: FilterEvaluation,
-	focused_is_pinned: boolean
-): string
-	local parts: { string } = {
-		view.text,
-		view.tone or "",
-		view.title or "",
-		tostring(focused_is_pinned),
-		tostring(persisted.layer2_enabled),
-		tostring(persisted.pinned_collapsed),
-		win_view.group_by,
-		win_view.sort_by,
-		win_view.hosts_mode,
-		eval.filter_summary or "",
-		tostring(eval.hidden_tab_count),
-	}
+local function append_view_fingerprint(parts: { string }, view: WidgetViewProjection)
+	table.insert(parts, view.text)
+	table.insert(parts, view.icon or "")
+	table.insert(parts, view.tone or "")
+	table.insert(parts, view.title or "")
+	table.insert(parts, view.command or "")
 	if view.card ~= nil then
 		for _, row in view.card do
 			table.insert(parts, row.id or "")
@@ -171,22 +159,20 @@ local function build_fingerprint(
 			end
 		end
 	end
-	return table.concat(parts, "\0")
 end
 
-function M.build(
+local function build_activity_widget(
 	snapshot: Snapshot,
 	persisted: PersistedStateV1,
 	win_view: WindowViewState,
 	summary: StatusSummary,
 	resolution: PinResolution,
 	eval: FilterEvaluation
-): (WidgetViewProjection, string)
+): WidgetViewProjection
 	local counts = summary.counts
 	local pinned_count = #resolution.resolved
 	local focused_is_pinned = resolution.focused_pin_index ~= nil
 	local multi_host = #snapshot.hosts > 1
-	local filtered = eval.has_active_filters
 
 	local pill_tone: string
 	if counts.needs > 0 then
@@ -195,15 +181,16 @@ function M.build(
 		pill_tone = "error"
 	elseif counts.done > 0 then
 		pill_tone = "ok"
-	elseif filtered or pinned_count > 0 then
+	elseif win_view.group_by == "status" then
 		pill_tone = "accent"
 	else
 		pill_tone = "muted"
 	end
 
+	-- Mirror the mockup's Eye icon + compact waiting/attention badge (quiet icon-only when calm).
 	local pill_parts: { string } = {}
 	if counts.needs > 0 then
-		table.insert(pill_parts, string.format("%d waiting", counts.needs))
+		table.insert(pill_parts, tostring(counts.needs))
 	end
 	if counts.failed > 0 then
 		table.insert(pill_parts, string.format("%d failed", counts.failed))
@@ -211,31 +198,7 @@ function M.build(
 	if counts.done > 0 then
 		table.insert(pill_parts, string.format("%d done", counts.done))
 	end
-	if pinned_count > 0 then
-		table.insert(pill_parts, string.format("%d pinned", pinned_count))
-	end
-
-	local pill_text: string
-	if #pill_parts == 0 then
-		pill_text = plural(counts.total_tabs, "tab", "tabs")
-	elseif #pill_parts == 1 then
-		pill_text = pill_parts[1] .. " · " .. plural(counts.total_tabs, "tab", "tabs")
-	else
-		pill_text = table.concat(pill_parts, " · ")
-	end
-	if filtered then
-		pill_text = pill_text .. " · Filtered"
-	end
-
-	local summary_text = string.format(
-		"%d needs you · %d failed · %d done · %d pinned · %s · %s",
-		counts.needs,
-		counts.failed,
-		counts.done,
-		pinned_count,
-		plural(#snapshot.sessions, "session", "sessions"),
-		plural(counts.total_tabs, "tab", "tabs")
-	)
+	local pill_text = table.concat(pill_parts, " · ")
 
 	local compact_counts = string.format(
 		"%d waiting · %d failed · %d done · %d pinned · %s",
@@ -246,67 +209,30 @@ function M.build(
 		plural(counts.total_tabs, "tab", "tabs")
 	)
 
-	-- Keep top action buttons on card[1] with minimal text so Tern's narrow .wgc popover never
-	-- crushes labels or counts, then display full counts on a dedicated button-free row.
 	local card: { WidgetCardRowView } = {
-		sanitize_row({
-			id = "summary",
+		M.sanitize_row({
+			id = "activity-head",
+			label = "Activity",
 			text = "",
 			tone = pill_tone,
 			actions = {
-				{ id = "view_filter_menu", label = "View / Filter…" },
-				{ id = "toggle_activity", label = "Activity" },
+				{
+					id = "toggle_activity",
+					label = if win_view.group_by == "status" then "Exit" else "Open",
+				},
+				{
+					id = "toggle_pin",
+					label = if focused_is_pinned then "Unpin" else "Pin tab",
+				},
 				{ id = "search_sessions", label = "Search" },
 			},
 		}),
-		sanitize_row({
+		M.sanitize_row({
 			id = "counts",
 			text = compact_counts,
 			tone = pill_tone,
 		}),
 	}
-
-	local has_custom_sort = win_view.sort_by ~= "manual"
-	local has_custom_group = win_view.group_by ~= "host"
-	if filtered or has_custom_sort or has_custom_group then
-		local desc_parts: { string } = {}
-		if filtered then
-			table.insert(desc_parts, "Filtered")
-		end
-		if eval.filter_summary ~= nil then
-			local concise = string.gsub(eval.filter_summary, "^Status: ", "")
-			table.insert(desc_parts, concise)
-		end
-		if eval.hidden_tab_count > 0 then
-			table.insert(desc_parts, string.format("%d hidden", eval.hidden_tab_count))
-		end
-		if has_custom_sort then
-			table.insert(desc_parts, filters.SORT_LABEL[win_view.sort_by] or win_view.sort_by)
-		end
-		if has_custom_group then
-			table.insert(desc_parts, "Group: " .. (filters.GROUP_LABEL[win_view.group_by] or win_view.group_by))
-		end
-		table.insert(
-			card,
-			sanitize_row({
-				id = "view-filter-info",
-				text = table.concat(desc_parts, " · "),
-				tone = if filtered then "accent" else "muted",
-			})
-		)
-		table.insert(
-			card,
-			sanitize_row({
-				id = "view-filter",
-				text = "Filter",
-				tone = "muted",
-				actions = {
-					{ id = "status_filter", label = "Status…" },
-					{ id = "reset_defaults", label = "Reset" },
-				},
-			})
-		)
-	end
 
 	if #summary.waiting_queue > 0 or #summary.markable_tabs > 0 then
 		local triage_actions: { WidgetCardButtonView } = {}
@@ -319,9 +245,10 @@ function M.build(
 		end
 		table.insert(
 			card,
-			sanitize_row({
+			M.sanitize_row({
 				id = "triage",
-				text = "Triage",
+				label = "Triage",
+				text = "",
 				tone = pill_tone,
 				actions = triage_actions,
 			})
@@ -342,19 +269,18 @@ function M.build(
 		end
 	end
 
-	-- Reserve footer rows plus room for visible Pinned rows when both attention and pins are non-empty.
 	local visible_pin_items: { ResolvedPin } = {}
 	for _, fp in eval.visible_pinned do
 		table.insert(visible_pin_items, fp.pin)
 	end
-	local footer_reserve = if persisted.layer2_enabled then 1 else 2
+	local trailing_reserve = if persisted.layer2_enabled then 0 else 1
 	local pinned_reserve = 0
 	if pinned_count > 0 then
 		pinned_reserve = if persisted.pinned_collapsed or #visible_pin_items == 0
 			then 1
 			else math.min(#visible_pin_items + 1, 10)
 	end
-	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - footer_reserve - pinned_reserve)
+	local attention_slots = math.max(0, MAX_CARD_ROWS - #card - trailing_reserve - pinned_reserve)
 	if #attention_tabs <= attention_slots then
 		for _, tab in attention_tabs do
 			table.insert(card, format_attention_row(tab, snapshot.now_ms, multi_host))
@@ -366,7 +292,7 @@ function M.build(
 		end
 		table.insert(
 			card,
-			sanitize_row({
+			M.sanitize_row({
 				id = "overflow",
 				label = "More",
 				text = string.format("... %d more attention tabs", #attention_tabs - show_count),
@@ -378,33 +304,20 @@ function M.build(
 		)
 	end
 
-	-- Append Pinned rows respecting active filters & card capacity (trailing footer rows reserved).
 	pins_ui.append_pinned_card_rows(
 		card,
 		snapshot,
 		persisted,
 		resolution,
-		footer_reserve,
+		trailing_reserve,
 		visible_pin_items,
 		eval.hidden_pinned_count
 	)
 
-	local footer_actions: { WidgetCardButtonView } = {}
-	if pinned_count > 0 then
-		table.insert(footer_actions, { id = "unpin_all", label = "Unpin all" })
-	else
-		table.insert(footer_actions, { id = "toggle_pin", label = "Pin tab" })
-	end
-	table.insert(footer_actions, {
-		id = "toggle_layer2",
-		label = if persisted.layer2_enabled then "CSS: On" else "CSS: Off",
-	})
-	table.insert(footer_actions, { id = "setup_widget", label = "Setup widget" })
-
 	if not persisted.layer2_enabled then
 		table.insert(
 			card,
-			sanitize_row({
+			M.sanitize_row({
 				id = "layer2-status",
 				label = "Layer 2",
 				text = "CSS shaping off (Layer 1 active)",
@@ -413,42 +326,59 @@ function M.build(
 		)
 	end
 
-	table.insert(
-		card,
-		sanitize_row({
-			id = "footer",
-			text = "",
-			tone = if persisted.layer2_enabled then "muted" else "warn",
-			actions = footer_actions,
-		})
-	)
-
 	for i, row in card do
-		card[i] = sanitize_row(row)
+		card[i] = M.sanitize_row(row)
 	end
 
-	local view_title = "Session Sidebar: " .. summary_text
-	if eval.filter_summary ~= nil then
-		view_title = view_title .. " · " .. eval.filter_summary
-	end
-
-	local view: WidgetViewProjection = {
+	return {
 		text = pill_text,
-		icon = "sidebar",
+		icon = "eye",
 		tone = pill_tone,
-		title = view_title,
+		title = "Sidebar Activity · " .. compact_counts,
+		command = "plugin.session-sidebar.toggle_activity",
 		card = card,
 	}
-
-	return view, build_fingerprint(view, persisted, win_view, eval, focused_is_pinned)
 end
 
-function M.initial(): WidgetViewProjection
+function M.build(
+	snapshot: Snapshot,
+	persisted: PersistedStateV1,
+	win_view: WindowViewState,
+	summary: StatusSummary,
+	resolution: PinResolution,
+	eval: FilterEvaluation
+): (WidgetViewProjection, WidgetViewProjection, string)
+	local filter_view = filter_widget.build(snapshot, persisted, win_view, eval, M.sanitize_row)
+	local activity_view = build_activity_widget(snapshot, persisted, win_view, summary, resolution, eval)
+
+	local fp_parts: { string } = {
+		tostring(resolution.focused_pin_index ~= nil),
+		tostring(persisted.layer2_enabled),
+		tostring(persisted.pinned_collapsed),
+		win_view.group_by,
+		win_view.sort_by,
+		win_view.hosts_mode,
+		eval.filter_summary or "",
+		tostring(eval.hidden_tab_count),
+	}
+	append_view_fingerprint(fp_parts, filter_view)
+	table.insert(fp_parts, "\1")
+	append_view_fingerprint(fp_parts, activity_view)
+
+	return filter_view, activity_view, table.concat(fp_parts, "\0")
+end
+
+function M.initial_filter(): WidgetViewProjection
+	return filter_widget.initial()
+end
+
+function M.initial_activity(): WidgetViewProjection
 	return {
-		text = "Sessions",
-		icon = "sidebar",
+		text = "",
+		icon = "eye",
 		tone = "muted",
-		title = "Session Sidebar",
+		title = "Sidebar: Activity",
+		command = "plugin.session-sidebar.toggle_activity",
 	}
 end
 

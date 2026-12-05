@@ -64,7 +64,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -94,17 +95,20 @@ if ((plugin.blocks || []).length !== 0 || (plugin.lenses || []).length !== 0) {
 }
 ' "$PLUGIN_LIST_JSON"
 
-# 2. Verify widget renders visibly in #widgetbar with reconciled tab count
+# 2. Verify both Filter and Activity widgets render visibly in #widgetbar and reconcile tab count
 WIDGET_DUMP_JSON="$(tern ctl --control "$ROOT/ctl1.sock" dump "footer#widgetbar *")"
-WIDGET_TREE_JSON="$(tern ctl --control "$ROOT/ctl1.sock" tree "footer#widgetbar")"
+tern ctl --control "$ROOT/ctl1.sock" widgets card session-sidebar/activity >/dev/null
+sleep 0.25
+ACT_CARD_JSON="$(tern ctl --control "$ROOT/ctl1.sock" tree ".wgc .wgc-row")"
+tern ctl --control "$ROOT/ctl1.sock" widgets card >/dev/null || true
 node -e '
 const dump = JSON.parse(process.argv[1]);
-const tree = JSON.parse(process.argv[2]);
-const widgetEl = (dump.elements || []).find((e) => e.path.includes("div.wg") && e.visible);
-if (!widgetEl) throw new Error("Widget element not visible in #widgetbar: " + JSON.stringify(dump));
-const text = (tree.nodes || []).map((n) => n.text || "").join(" ");
-if (!text.includes("1 tab")) throw new Error("Expected widget bar text to include \"1 tab\", got: " + text);
-' "$WIDGET_DUMP_JSON" "$WIDGET_TREE_JSON"
+const card = JSON.parse(process.argv[2]);
+const widgetEls = (dump.elements || []).filter((e) => /div\.wg(\.|$)/.test(e.path) && e.visible);
+if (widgetEls.length < 2) throw new Error("Expected 2 visible widgets (Filter + Activity) in #widgetbar: " + JSON.stringify(dump));
+const text = (card.nodes || []).map((n) => n.text || "").join(" ");
+if (!text.includes("1 tab")) throw new Error("Expected Activity card to include \"1 tab\", got: " + text);
+' "$WIDGET_DUMP_JSON" "$ACT_CARD_JSON"
 
 # 3. Verify first-run onboarding info toast fired once
 TOAST_TREE_JSON="$(tern ctl --control "$ROOT/ctl1.sock" tree ".toast")"
@@ -160,6 +164,9 @@ const dump = JSON.parse(process.argv[1]);
 const gallery = (dump.elements || []).find((e) => e.path.includes("wg-gallery") && e.visible);
 if (!gallery) throw new Error("Expected native edit_widgets gallery (#wg-gallery) to open: " + JSON.stringify(dump));
 ' "$GALLERY_DUMP_JSON"
+# Close the widget editor gallery before testing reload + hover card
+tern ctl --control "$ROOT/ctl1.sock" widgets edit off >/dev/null
+sleep 0.25
 
 # 6. Verify `tern plugin reload` exits 0 with session-sidebar ready and reconciles live widget state
 RELOAD_JSON="$(tern plugin reload --json)"
@@ -174,14 +181,17 @@ if (!plugin || plugin.status !== "ready") {
 }
 ' "$RELOAD_JSON"
 sleep 0.6
-WIDGET_AFTER_RELOAD_JSON="$(tern ctl --control "$ROOT/ctl1.sock" tree "footer#widgetbar")"
+tern ctl --control "$ROOT/ctl1.sock" widgets card session-sidebar/activity >/dev/null
+sleep 0.25
+CARD_AFTER_RELOAD_JSON="$(tern ctl --control "$ROOT/ctl1.sock" tree ".wgc .wgc-row")"
+tern ctl --control "$ROOT/ctl1.sock" widgets card >/dev/null || true
 node -e '
-const tree = JSON.parse(process.argv[1]);
-const text = (tree.nodes || []).map((n) => n.text || "").join(" ");
+const card = JSON.parse(process.argv[1]);
+const text = (card.nodes || []).map((n) => n.text || "").join(" ");
 if (!text.includes("1 tab")) {
-  throw new Error("Expected widget bar to reconcile to \"1 tab\" after plugin reload, got: " + text);
+  throw new Error("Expected Activity card to reconcile to \"1 tab\" after plugin reload, got: " + text);
 }
-' "$WIDGET_AFTER_RELOAD_JSON"
+' "$CARD_AFTER_RELOAD_JSON"
 
 stop_window
 
@@ -190,18 +200,21 @@ start_window "$ROOT/ctl2.sock" "run2"
 sleep 0.6
 
 TOAST_RUN2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree ".toast")"
-WIDGET_RUN2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree "footer#widgetbar")"
+tern ctl --control "$ROOT/ctl2.sock" widgets card session-sidebar/activity >/dev/null
+sleep 0.25
+CARD_RUN2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree ".wgc .wgc-row")"
+tern ctl --control "$ROOT/ctl2.sock" widgets card >/dev/null || true
 node -e '
 const toastTree = JSON.parse(process.argv[1]);
 if (toastTree.count !== 0) {
   throw new Error("Onboarding toast must not repeat after onboarding_shown=true: " + JSON.stringify(toastTree));
 }
-const widgetTree = JSON.parse(process.argv[2]);
-const text = (widgetTree.nodes || []).map((n) => n.text || "").join(" ");
+const card = JSON.parse(process.argv[2]);
+const text = (card.nodes || []).map((n) => n.text || "").join(" ");
 if (!text.includes("2 tabs")) {
-  throw new Error("Expected widget bar on run 2 to show \"2 tabs\", got: " + text);
+  throw new Error("Expected Activity card on run 2 to show \"2 tabs\", got: " + text);
 }
-' "$TOAST_RUN2_JSON" "$WIDGET_RUN2_JSON"
+' "$TOAST_RUN2_JSON" "$CARD_RUN2_JSON"
 
 # Also verify `tern plugin reload` on a clean window does not re-emit onboarding toast and reconciles
 RELOAD2_JSON="$(tern plugin reload --json)"
@@ -213,18 +226,21 @@ if (!Array.isArray(data.problems) || data.problems.length !== 0) {
 ' "$RELOAD2_JSON"
 sleep 0.6
 TOAST_AFTER_RELOAD2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree ".toast")"
-WIDGET_AFTER_RELOAD2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree "footer#widgetbar")"
+tern ctl --control "$ROOT/ctl2.sock" widgets card session-sidebar/activity >/dev/null
+sleep 0.25
+CARD_AFTER_RELOAD2_JSON="$(tern ctl --control "$ROOT/ctl2.sock" tree ".wgc .wgc-row")"
+tern ctl --control "$ROOT/ctl2.sock" widgets card >/dev/null || true
 node -e '
 const toastTree = JSON.parse(process.argv[1]);
 if (toastTree.count !== 0) {
   throw new Error("Onboarding toast must not appear on plugin reload: " + JSON.stringify(toastTree));
 }
-const widgetTree = JSON.parse(process.argv[2]);
-const text = (widgetTree.nodes || []).map((n) => n.text || "").join(" ");
+const card = JSON.parse(process.argv[2]);
+const text = (card.nodes || []).map((n) => n.text || "").join(" ");
 if (!text.includes("2 tabs")) {
-  throw new Error("Expected widget bar after run 2 reload to show \"2 tabs\", got: " + text);
+  throw new Error("Expected Activity card after run 2 reload to show \"2 tabs\", got: " + text);
 }
-' "$TOAST_AFTER_RELOAD2_JSON" "$WIDGET_AFTER_RELOAD2_JSON"
+' "$TOAST_AFTER_RELOAD2_JSON" "$CARD_AFTER_RELOAD2_JSON"
 
 stop_window
 

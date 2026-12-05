@@ -34,7 +34,8 @@ type TabPinBinding = pins.TabPinBinding
 
 export type SessionSidebarCore = {
 	handle: (self: SessionSidebarCore, snapshot: Snapshot, event: CoreEvent) -> CoreOutputs,
-	get_widget_view: (self: SessionSidebarCore) -> WidgetViewProjection,
+	get_filter_widget_view: (self: SessionSidebarCore) -> WidgetViewProjection,
+	get_activity_widget_view: (self: SessionSidebarCore) -> WidgetViewProjection,
 	get_persisted_state: (self: SessionSidebarCore, array_tag: ArrayTagger?) -> PersistedStateV1,
 	get_window_view: (self: SessionSidebarCore) -> WindowViewState,
 	get_status_summary: (self: SessionSidebarCore) -> StatusSummary,
@@ -46,7 +47,8 @@ type InternalCore = SessionSidebarCore & {
 	_filter_tracker: FilterTracker,
 	_status_tracker: StatusTracker,
 	_status_summary: StatusSummary,
-	_widget: WidgetViewProjection,
+	_filter_widget: WidgetViewProjection,
+	_activity_widget: WidgetViewProjection,
 	_widget_fingerprint: string,
 	_marks_css: string,
 	_marks_css_applied: boolean,
@@ -227,13 +229,35 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 				refresh_resolution()
 			end
 		elseif row_id ~= nil then
-			local handled, dirty = pins_ui.handle_widget_row_action(action_id, row_id, self._persisted, resolution, effects)
-			if handled then
+			local inline_handled, inline_dirty, open_view =
+				view_menu.handle_inline_widget_action(action_id, self._view, self._persisted, effects)
+			if inline_handled then
 				action_handled = true
-			end
-			if dirty then
-				persisted_dirty = true
-				refresh_resolution()
+				if inline_dirty then
+					persisted_dirty = true
+				end
+				if open_view == "group" then
+					local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+					table.insert(effects, {
+						kind = "pick",
+						request = views_picker.build_group_view(snapshot, self._view, summary, resolution, eval_now),
+					})
+				elseif open_view == "status" then
+					local eval_now = filters.evaluate(snapshot, self._view, summary, resolution, self._filter_tracker)
+					table.insert(effects, {
+						kind = "pick",
+						request = activity_picker.build_activity_view(snapshot, self._view, summary, eval_now, self._activity_other_expanded),
+					})
+				end
+			else
+				local handled, dirty = pins_ui.handle_widget_row_action(action_id, row_id, self._persisted, resolution, effects)
+				if handled then
+					action_handled = true
+				end
+				if dirty then
+					persisted_dirty = true
+					refresh_resolution()
+				end
 			end
 		end
 	end
@@ -246,7 +270,7 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 				kind = "toast",
 				level = "info",
 				text = "Session Sidebar ready",
-				sub = 'Run "Session Sidebar: Setup widget" to place it in the widget bar.',
+				sub = 'Run "Session Sidebar: Setup widget" to add View & Filter and Activity to the widget bar.',
 			})
 		end
 	elseif event.kind == "command" then
@@ -384,16 +408,19 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 		self._sidebar_shape_css = next_shape_css
 	end
 
-	local next_widget, next_fingerprint = widget_view.build(snapshot, self._persisted, self._view, summary, resolution, eval)
-	local widget_changed = next_fingerprint ~= self._widget_fingerprint
-	if widget_changed then
-		self._widget = next_widget
+	local next_filter_widget, next_activity_widget, next_fingerprint =
+		widget_view.build(snapshot, self._persisted, self._view, summary, resolution, eval)
+	local widgets_changed = next_fingerprint ~= self._widget_fingerprint
+	if widgets_changed then
+		self._filter_widget = next_filter_widget
+		self._activity_widget = next_activity_widget
 		self._widget_fingerprint = next_fingerprint
 	end
 
 	return {
-		widget = self._widget,
-		widget_changed = widget_changed,
+		filter_widget = self._filter_widget,
+		activity_widget = self._activity_widget,
+		widgets_changed = widgets_changed,
 		marks_css = self._marks_css,
 		marks_css_changed = marks_css_changed,
 		sidebar_shape_css = self._sidebar_shape_css,
@@ -405,8 +432,12 @@ function CoreMeta.handle(self: InternalCore, snapshot: Snapshot, event: CoreEven
 	}
 end
 
-function CoreMeta.get_widget_view(self: InternalCore): WidgetViewProjection
-	return self._widget
+function CoreMeta.get_filter_widget_view(self: InternalCore): WidgetViewProjection
+	return self._filter_widget
+end
+
+function CoreMeta.get_activity_widget_view(self: InternalCore): WidgetViewProjection
+	return self._activity_widget
 end
 
 function CoreMeta.get_persisted_state(self: InternalCore, array_tag: ArrayTagger?): PersistedStateV1
@@ -429,7 +460,8 @@ function Core.new(raw_persisted: any?): SessionSidebarCore
 		_filter_tracker = filters.new_tracker(),
 		_status_tracker = status.new(),
 		_status_summary = initial_status_summary(),
-		_widget = widget_view.initial(),
+		_filter_widget = widget_view.initial_filter(),
+		_activity_widget = widget_view.initial_activity(),
 		_widget_fingerprint = "",
 		_marks_css = "",
 		_marks_css_applied = false,

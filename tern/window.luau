@@ -18,7 +18,8 @@ type CoreOutputs = types.CoreOutputs
 type WidgetViewProjection = types.WidgetViewProjection
 type PickRequestProjection = types.PickRequestProjection
 
-local WIDGET_ID = "sidebar"
+local FILTER_WIDGET_ID = "filter"
+local ACTIVITY_WIDGET_ID = "activity"
 local RECONCILE_INTERVAL_MS = 250
 
 -- Anchor Unix epoch ms to Tern's monotonic clock so state_changed_epoch_ms survives
@@ -178,7 +179,8 @@ local function snapshot_from_cx(cx: WindowCx): Snapshot
 end
 
 local sidebar_core = core.new(tern.kv.get(persistence.KV_STATE_KEY))
-local cached_widget: WidgetView = to_tern_widget_view(sidebar_core:get_widget_view())
+local cached_filter_widget: WidgetView = to_tern_widget_view(sidebar_core:get_filter_widget_view())
+local cached_activity_widget: WidgetView = to_tern_widget_view(sidebar_core:get_activity_widget_view())
 local reconcile_timer: TimerHandle? = nil
 local unloaded = false
 
@@ -197,8 +199,9 @@ local function apply_outputs(outputs: CoreOutputs, cx: WindowCx?)
 		tern.css("sidebar-shape", outputs.sidebar_shape_css)
 	end
 
-	if outputs.widget_changed then
-		cached_widget = to_tern_widget_view(outputs.widget)
+	if outputs.widgets_changed then
+		cached_filter_widget = to_tern_widget_view(outputs.filter_widget)
+		cached_activity_widget = to_tern_widget_view(outputs.activity_widget)
 		tern.chrome.refresh()
 	end
 
@@ -271,14 +274,26 @@ end
 
 local WIDGET_STYLES: { WidgetStyle } = { "text" }
 
--- O(1) pure chrome widget formatter (<4 ms); refreshed via tern.chrome.refresh() only on change.
-tern.chrome.widget(WIDGET_ID, {
-	name = "Session Sidebar",
-	description = "Live session counts, waiting triage, pinned sessions, and sidebar controls.",
-	icon = "sidebar",
+-- Two compact mockup-matched chrome widget formatters (O(1), <4 ms):
+--   1. `session-sidebar/filter` (Filter & View menu matching the mockup's left filter button)
+--   2. `session-sidebar/activity` (Eye toggle + waiting triage & Pinned rows matching the right eye button)
+tern.chrome.widget(FILTER_WIDGET_ID, {
+	name = "Sidebar: View & Filter",
+	description = "Group by, Sort by, Host/Status filters, and session controls.",
+	icon = "funnel",
 	styles = WIDGET_STYLES,
 	render = function(_pane: StatusPaneInfo?): WidgetView?
-		return cached_widget
+		return cached_filter_widget
+	end,
+})
+
+tern.chrome.widget(ACTIVITY_WIDGET_ID, {
+	name = "Sidebar: Activity",
+	description = "Activity view toggle, live waiting triage, and pinned sessions.",
+	icon = "eye",
+	styles = WIDGET_STYLES,
+	render = function(_pane: StatusPaneInfo?): WidgetView?
+		return cached_activity_widget
 	end,
 })
 
@@ -362,11 +377,12 @@ tern.on("window_start", function(cx: WindowCx)
 end)
 
 tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
-	if ev.widget ~= WIDGET_ID then
+	if ev.widget ~= FILTER_WIDGET_ID and ev.widget ~= ACTIVITY_WIDGET_ID then
 		return false
 	end
 	dispatch(cx, {
 		kind = "widget_action",
+		widget = ev.widget,
 		row = ev.row,
 		act = ev.act,
 	})

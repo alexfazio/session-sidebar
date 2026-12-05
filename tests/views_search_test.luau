@@ -391,16 +391,16 @@ local cases: { harness.TestCase } = {
 			local instance = core.new({ schema = 1, onboarding_shown = true })
 			local start_out = instance:handle(snap, { kind = "window_start" })
 
-			-- Verify #widgetbar top action row exposes View / Filter…, Activity, and Search within 3-action limit
-			local card = start_out.widget.card
-			harness.assert_true(card ~= nil and #card > 0, "widget card present")
+			-- Verify Activity Eye widget exposes click command toggle_activity and top card actions Open, Pin tab, Search
+			harness.assert_eq(start_out.activity_widget.command, "plugin.session-sidebar.toggle_activity", "clicking Eye toggles Activity")
+			local card = start_out.activity_widget.card
+			harness.assert_true(card ~= nil and #card > 0, "activity widget card present")
 			if card ~= nil then
 				local top_actions = card[1].actions
-				harness.assert_true(top_actions ~= nil and #top_actions == 3, "top action row has 3 actions")
+				harness.assert_true(top_actions ~= nil and #top_actions == 3, "activity top action row has 3 actions")
 				if top_actions ~= nil then
-					harness.assert_eq(top_actions[1].id, "view_filter_menu", "top action 1 is view_filter_menu")
-					harness.assert_eq(top_actions[2].id, "toggle_activity", "top action 2 is toggle_activity (Activity)")
-					harness.assert_eq(top_actions[2].label, "Activity", "top action 2 label is Activity")
+					harness.assert_eq(top_actions[1].id, "toggle_activity", "top action 1 is toggle_activity")
+					harness.assert_eq(top_actions[2].id, "toggle_pin", "top action 2 is toggle_pin")
 					harness.assert_eq(top_actions[3].id, "search_sessions", "top action 3 is search_sessions (Search)")
 					harness.assert_eq(top_actions[3].label, "Search", "top action 3 label is Search")
 				end

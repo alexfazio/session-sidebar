@@ -68,7 +68,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON

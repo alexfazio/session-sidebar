@@ -365,4 +365,46 @@ function M.handle_pick_result(
 	return false, false, nil
 end
 
+-- Handles 1-click inline actions emitted directly from the `session-sidebar/filter` hover card
+-- without forcing a bounce through a modal picker or noisy toast.
+function M.handle_inline_widget_action(
+	action_id: string,
+	view: WindowViewState,
+	persisted: PersistedStateV1,
+	effects: { Effect }
+): (boolean, boolean, ("group" | "status")?)
+	if action_id == "set_group:host" then
+		return true, filters.set_group_by(view, persisted, "host"), nil
+	elseif action_id == "set_group:group" then
+		return true, filters.set_group_by(view, persisted, "group"), "group"
+	elseif action_id == "set_group:status" then
+		return true, filters.set_group_by(view, persisted, "status"), "status"
+	elseif action_id == "set_sort:manual" then
+		return true, filters.set_sort_by(view, persisted, "manual"), nil
+	elseif action_id == "set_sort:state_age" then
+		return true, filters.set_sort_by(view, persisted, "state_age"), nil
+	elseif action_id == "set_sort:name" then
+		return true, filters.set_sort_by(view, persisted, "name"), nil
+	elseif action_id == "hosts_all" then
+		return true, filters.set_hosts_mode(view, persisted, "all"), nil
+	elseif action_id == "hosts_online" then
+		return true, filters.set_hosts_mode(view, persisted, "online"), nil
+	elseif action_id == "status_all" then
+		if not filters.is_all_statuses(view.statuses) then
+			return true, filters.toggle_all_statuses(view, persisted), nil
+		end
+		return true, false, nil
+	elseif action_id == "collapse_all" then
+		table.insert(effects, { kind = "command", command = "collapse_all_sessions" })
+		return true, false, nil
+	elseif action_id == "expand_all" then
+		table.insert(effects, { kind = "command", command = "expand_all_sessions" })
+		return true, false, nil
+	elseif action_id == "new_group" then
+		table.insert(effects, { kind = "command", command = "new_session" })
+		return true, false, nil
+	end
+	return false, false, nil
+end
+
 return M

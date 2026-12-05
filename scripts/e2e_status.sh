@@ -33,7 +33,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -116,8 +117,8 @@ if (state.focused.id !== homePane) {
   throw new Error("Expected AlphaHome pane " + homePane + " focused, got " + state.focused.id);
 }
 const text = (bar.nodes || []).map((n) => n.text || "").join(" ");
-if (!text.includes("2 waiting")) {
-  throw new Error("Expected #widgetbar to show \"2 waiting\", got: " + text);
+if (!text.includes("2")) {
+  throw new Error("Expected Activity Eye widget to show waiting count 2, got: " + text);
 }
 ' "$STATE_BEFORE_CARD" "$WIDGET_BAR_JSON" "$ALPHA_HOME_PANE"
 
@@ -148,9 +149,9 @@ for (const n of (labels.nodes || [])) {
 }
 ' "$CSS_AFTER_LIVE_MARKS" "$PANE_TILE_TREE" "$SIDEBAR_LABELS"
 
-# 4. Open #widgetbar card and click Mark seen (on newer row BetaAlert) and Jump (on AlphaOne) via real widget_action.
+# 4. Open Activity #widgetbar card and click Mark seen (on newer row BetaAlert) and Jump (on AlphaOne) via real widget_action.
 echo "[e2e-status] Verifying #widgetbar card Mark seen and Jump actions in place..."
-tern ctl --control "$CTL" widgets card session-sidebar/sidebar >/dev/null
+tern ctl --control "$CTL" widgets card session-sidebar/activity >/dev/null
 sleep 0.3
 CARD_BUTTONS="$(tern ctl --control "$CTL" tree "button.wgc-plugin-act")"
 MARK_BETA_COORDS="$(node -e '
@@ -177,8 +178,8 @@ if (state.focused.id !== homePane) {
   throw new Error("Mark seen must not move focus away from AlphaHome (" + homePane + "), got " + state.focused.id);
 }
 const text = (bar.nodes || []).map((n) => n.text || "").join(" ");
-if (!text.includes("1 waiting")) {
-  throw new Error("Expected #widgetbar to refresh in place to \"1 waiting\", got: " + text);
+if (!text.includes("1") || text.includes("2")) {
+  throw new Error("Expected Activity Eye widget to refresh in place from 2 to 1, got: " + text);
 }
 ' "$STATE_AFTER_MARK" "$BAR_AFTER_MARK" "$ALPHA_HOME_PANE"
 
@@ -300,7 +301,7 @@ if (s.focused.id !== homePane) {
   throw new Error("Expected mark_seen picker not to steal focus from AlphaHome");
 }
 const text = (bar.nodes || []).map((n) => n.text || "").join(" ");
-if (!text.includes("1 waiting")) {
+if (!text.includes("1") || text.includes("2")) {
   throw new Error("Expected waiting count to drop from 2 to 1 after dismissing one item in mark_seen picker, got: " + text);
 }
 ' "$STATE_AFTER_PICK" "$BAR_AFTER_PICK" "$ALPHA_HOME_PANE"

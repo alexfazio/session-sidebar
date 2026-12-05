@@ -236,14 +236,14 @@ local cases: { harness.TestCase } = {
 				string.find(online_out.sidebar_shape_css, 'data%-pane="12884901889"[^}]+display: none;') ~= nil,
 				"offline pinned tab Stalled-Tab hidden uniformly by Online only host filter"
 			)
-			-- #widgetbar card shows active-filter indicator and omits filtered-out offline pin row while keeping live counts
+			-- Filter widget pill shows active-filter indicator while Eye widget pill preserves live waiting counts
 			harness.assert_true(
-				string.find(online_out.widget.text, "Filtered", 1, true) ~= nil,
-				"widgetbar pill shows active-filter indicator: " .. online_out.widget.text
+				string.find(online_out.filter_widget.text, "Filtered", 1, true) ~= nil,
+				"Filter pill shows active-filter indicator: " .. online_out.filter_widget.text
 			)
 			harness.assert_true(
-				string.find(online_out.widget.text, "1 waiting", 1, true) ~= nil,
-				"widgetbar pill preserves live waiting count: " .. online_out.widget.text
+				string.find(online_out.activity_widget.text, "1", 1, true) ~= nil,
+				"Eye pill preserves live waiting count: " .. online_out.activity_widget.text
 			)
 
 			-- 2. Custom host filter: toggle off gpu-box from all -> hides BOTH gpu-box ordinary AND pinned tabs
@@ -290,10 +290,10 @@ local cases: { harness.TestCase } = {
 				string.find(work_out.sidebar_shape_css, 'data%-pane="101"[^}]+display: none;') == nil,
 				"focused outside-filter tab Zeta-Shell stays contextually visible"
 			)
-			-- Live waiting/failed counts in #widgetbar remain visible and un-overwritten while Filtered indicator shows
-			harness.assert_true(string.find(work_out.widget.text, "1 waiting", 1, true) ~= nil, "waiting count preserved under Status filter")
-			harness.assert_true(string.find(work_out.widget.text, "1 failed", 1, true) ~= nil, "failed count preserved under Status filter")
-			harness.assert_true(string.find(work_out.widget.text, "Filtered", 1, true) ~= nil, "Filtered indicator shown")
+			-- Live waiting/failed counts in Eye widget remain visible while Filter widget shows Filtered indicator
+			harness.assert_true(string.find(work_out.activity_widget.text, "1", 1, true) ~= nil, "waiting count preserved on Eye pill")
+			harness.assert_true(string.find(work_out.activity_widget.text, "1 failed", 1, true) ~= nil, "failed count preserved on Eye pill")
+			harness.assert_true(string.find(work_out.filter_widget.text, "Filtered", 1, true) ~= nil, "Filtered indicator shown on Filter pill")
 		end,
 	},
 	{
@@ -577,10 +577,10 @@ local cases: { harness.TestCase } = {
 				"newly created outside-filter tab hides as soon as focus moves elsewhere: " .. moved_out.sidebar_shape_css
 			)
 
-			-- Layer 2 kill-switch immediately emits "" while Layer 1 #widgetbar keeps active-filter indicator
+			-- Layer 2 kill-switch immediately emits "" while Layer 1 Filter widget keeps active-filter indicator
 			local off_out = instance:handle(snap, { kind = "command", id = "toggle_layer2" })
 			harness.assert_eq(off_out.sidebar_shape_css, "", "toggle_layer2 clears filtered/sorted CSS immediately")
-			harness.assert_true(string.find(off_out.widget.text, "Filtered", 1, true) ~= nil, "Layer 1 widgetbar keeps Filtered indicator")
+			harness.assert_true(string.find(off_out.filter_widget.text, "Filtered", 1, true) ~= nil, "Layer 1 Filter widget keeps Filtered indicator")
 		end,
 	},
 	{

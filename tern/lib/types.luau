@@ -141,7 +141,7 @@ export type CoreEvent =
 	| { kind: "agent_state", pane: number, old: AgentState?, new: AgentState }
 	| { kind: "agent_finished", pane: number, result: AgentFinishedResult }
 	| { kind: "session_ended", session: number, name: string, shown: boolean }
-	| { kind: "widget_action", row: string, act: string }
+	| { kind: "widget_action", widget: string?, row: string, act: string }
 	| { kind: "command", id: string }
 	| { kind: "override", id: string }
 	| { kind: "pick_result", pick_kind: string, choice_id: string? }
@@ -243,8 +243,9 @@ export type Effect =
 	| { kind: "pick", request: PickRequestProjection }
 
 export type CoreOutputs = {
-	widget: WidgetViewProjection,
-	widget_changed: boolean,
+	filter_widget: WidgetViewProjection,
+	activity_widget: WidgetViewProjection,
+	widgets_changed: boolean,
 	marks_css: string,
 	marks_css_changed: boolean,
 	sidebar_shape_css: string,

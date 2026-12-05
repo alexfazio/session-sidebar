@@ -34,6 +34,11 @@ cleanup() {
     wait "$APP_PID" >/dev/null 2>&1 || true
   fi
   pkill -f "$ROOT/daemon.sock" >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do
+    pgrep -f "$ROOT/daemon.sock" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+  pkill -9 -f "$ROOT/daemon.sock" >/dev/null 2>&1 || true
   rm -rf "$ROOT"
 }
 trap cleanup EXIT
@@ -167,7 +172,7 @@ if (wx < -1 || wx + ww > vp.width + 1) {
   throw new Error(`[${label}] footer#widgetbar overflows viewport width ${vp.width}: rect=${JSON.stringify(wbEl.rect)}`);
 }
 const visWgs = (widgetItems.elements || []).filter((e) => e.visible);
-if (visWgs.length < 1) throw new Error(`[${label}] No visible .wg element in #widgetbar`);
+if (visWgs.length < 2) throw new Error(`[${label}] Expected >= 2 visible .wg elements (Filter + Activity) in #widgetbar, got ${visWgs.length}`);
 for (const wg of visWgs) {
   const [x, y, w, h] = wg.rect;
   if (x < wx - 1 || x + w > wx + ww + 1) {
@@ -219,7 +224,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -345,14 +351,29 @@ sleep 0.3
 pick_item_by_text "Name (A–Z)"
 sleep 0.3
 
+set_appearance() {
+  local target="$1"
+  for attempt in $(seq 1 30); do
+    if [ $(( (attempt - 1) % 6 )) -eq 0 ]; then
+      ctl plugins run "appearance:${target}" >/dev/null
+    fi
+    sleep 0.15
+    local cur
+    cur="$(ctl dump "aside#sidebar" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); console.log((d.header && d.header.theme) || "");')"
+    if [ "$cur" = "$target" ]; then
+      return 0
+    fi
+  done
+  echo "[e2e-audit] Timed out waiting for theme=${target}" >&2
+  return 1
+}
+
 echo "[e2e-audit] 5. Auditing ~236 px narrow geometry & contrast across Light & Dark themes (Unfiltered, Filtered, and Layer 2 OFF)..."
-ctl plugins run appearance:light >/dev/null
-sleep 0.35
+set_appearance light
 LIGHT_UNFILT_INFO="$(audit_geometry "light-layer2-unfiltered" "light" 5)"
 echo "  $LIGHT_UNFILT_INFO"
 
-ctl plugins run appearance:dark >/dev/null
-sleep 0.35
+set_appearance dark
 DARK_UNFILT_INFO="$(audit_geometry "dark-layer2-unfiltered" "dark" 5)"
 echo "  $DARK_UNFILT_INFO"
 
@@ -365,30 +386,31 @@ sleep 0.3
 pick_item_by_text "Needs you"
 sleep 0.35
 
-ctl plugins run appearance:light >/dev/null
-sleep 0.35
+set_appearance light
 LIGHT_ON_INFO="$(audit_geometry "light-layer2-filtered" "light" 3)"
 echo "  $LIGHT_ON_INFO"
 
-# Also check #widgetbar hover card fits cleanly within viewport in light theme.
-ctl widgets card session-sidebar/sidebar >/dev/null
-sleep 0.3
-CARD_LIGHT_DUMP="$(ctl dump ".wgc")"
-node -e '
+# Also check both Filter and Activity #widgetbar hover cards fit cleanly within viewport in light theme.
+for wid in session-sidebar/filter session-sidebar/activity; do
+  ctl widgets card "$wid" >/dev/null
+  sleep 0.3
+  CARD_LIGHT_DUMP="$(ctl dump ".wgc")"
+  node -e '
 const d = JSON.parse(process.argv[1]);
+const wid = process.argv[2];
 const vp = d.header.viewport;
 const card = (d.elements || []).find((e) => e.visible);
-if (!card) throw new Error("Widget card .wgc not visible in light theme");
+if (!card) throw new Error(`Widget card .wgc for ${wid} not visible in light theme`);
 const [x, y, w, h] = card.rect;
 if (x < -1 || y < -1 || x + w > vp.width + 1 || y + h > vp.height + 1) {
-  throw new Error(`Widget card overflows viewport ${JSON.stringify(vp)}: ${JSON.stringify(card.rect)}`);
+  throw new Error(`Widget card ${wid} overflows viewport ${JSON.stringify(vp)}: ${JSON.stringify(card.rect)}`);
 }
-' "$CARD_LIGHT_DUMP"
-ctl widgets card >/dev/null || true
-sleep 0.2
+' "$CARD_LIGHT_DUMP" "$wid"
+  ctl widgets card >/dev/null || true
+  sleep 0.2
+done
 
-ctl plugins run appearance:dark >/dev/null
-sleep 0.35
+set_appearance dark
 DARK_ON_INFO="$(audit_geometry "dark-layer2-filtered" "dark" 3)"
 echo "  $DARK_ON_INFO"
 
@@ -416,8 +438,7 @@ if (shape && shape.rules !== 0) {
 DARK_OFF_INFO="$(audit_geometry "dark-layer2-off" "dark" 5)"
 echo "  $DARK_OFF_INFO"
 
-ctl plugins run appearance:light >/dev/null
-sleep 0.35
+set_appearance light
 LIGHT_OFF_INFO="$(audit_geometry "light-layer2-off" "light" 5)"
 echo "  $LIGHT_OFF_INFO"
 

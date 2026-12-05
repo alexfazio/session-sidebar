@@ -476,9 +476,9 @@ local cases: { harness.TestCase } = {
 				end
 			end
 
-			-- Now dismiss FailBg via #widgetbar row Mark seen button
-			local card = instance:get_widget_view().card
-			harness.assert_true(card ~= nil, "widget card present")
+			-- Now dismiss FailBg via Activity #widgetbar row Mark seen button
+			local card = instance:get_activity_widget_view().card
+			harness.assert_true(card ~= nil, "activity widget card present")
 			local fail_row_id: string? = nil
 			if card ~= nil then
 				for _, row in card do
@@ -487,11 +487,11 @@ local cases: { harness.TestCase } = {
 					end
 				end
 			end
-			harness.assert_true(fail_row_id ~= nil, "widget card renders FailBg row")
+			harness.assert_true(fail_row_id ~= nil, "activity widget card renders FailBg row")
 			if fail_row_id ~= nil then
-				local act_out = instance:handle(snap, { kind = "widget_action", row = fail_row_id, act = "mark_seen" })
+				local act_out = instance:handle(snap, { kind = "widget_action", widget = "activity", row = fail_row_id, act = "mark_seen" })
 				harness.assert_eq(act_out.action_handled, true, "widget_action mark_seen returns handled=true")
-				harness.assert_eq(act_out.widget_changed, true, "widget refreshes in place after mark_seen")
+				harness.assert_eq(act_out.widgets_changed, true, "widgets refresh in place after mark_seen")
 				harness.assert_eq(instance:get_status_summary().by_tab_id[3].status, "idle", "FailBg cleared to Idle")
 			end
 		end,
@@ -570,13 +570,14 @@ local cases: { harness.TestCase } = {
 			local out = instance:handle(snap, { kind = "agent_finished", pane = 1037, result = "done" })
 
 			-- Live counts reflect 35 waiting, 1 failed, 1 done regardless of restrictive filter settings
-			local pill = out.widget.text
-			harness.assert_true(string.find(pill, "35", 1, true) ~= nil, "pill shows live 35 waiting count: " .. pill)
-			harness.assert_true(string.find(pill, "1 failed", 1, true) ~= nil, "pill shows live 1 failed count: " .. pill)
-			harness.assert_true(string.find(pill, "1 done", 1, true) ~= nil, "pill shows live 1 done count: " .. pill)
-			harness.assert_eq(out.widget.tone, "warn", "waiting count sets warn tone")
+			local pill = out.activity_widget.text
+			harness.assert_true(string.find(pill, "35", 1, true) ~= nil, "Eye pill shows live 35 waiting count: " .. pill)
+			harness.assert_true(string.find(pill, "1 failed", 1, true) ~= nil, "Eye pill shows live 1 failed count: " .. pill)
+			harness.assert_true(string.find(pill, "1 done", 1, true) ~= nil, "Eye pill shows live 1 done count: " .. pill)
+			harness.assert_eq(out.activity_widget.tone, "warn", "waiting count sets warn tone on Eye pill")
+			harness.assert_true(string.find(out.filter_widget.text, "Filtered", 1, true) ~= nil, "Filter pill shows Filtered")
 
-			local card = out.widget.card
+			local card = out.activity_widget.card
 			harness.assert_true(card ~= nil, "hover card exists")
 			if card ~= nil then
 				harness.assert_true(#card <= 32, "card capped at 32 rows, got " .. tostring(#card))
@@ -642,7 +643,7 @@ local cases: { harness.TestCase } = {
 			end
 
 			-- Widget Jump on RemoteWait (session 11) switches session and focuses pane 202
-			local card = instance:get_widget_view().card
+			local card = instance:get_activity_widget_view().card
 			local wait_row_id: string? = nil
 			if card ~= nil then
 				for _, row in card do

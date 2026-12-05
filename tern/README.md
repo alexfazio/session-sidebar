@@ -1,4 +1,4 @@
-# Session Sidebar — Tern Plugin (`v0.1.0`)
+# Session Sidebar — Tern Plugin (`v0.2.0`)
 
 Window-half-only Luau plugin (`id = "session-sidebar"`) for desktop [Tern](https://tern.sh) (`>= 0.9.42`). One local install covers local and all attached remote hosts on macOS, Linux, and Windows.
 
@@ -14,10 +14,11 @@ tern plugin install github.com/alexfazio/session-sidebar/tern --force
 
 ## Widget bar setup
 
-Tern plugins offer widgets without force-placing them. To add the **Session Sidebar** card (`session-sidebar/sidebar`) to `#widgetbar`:
+Tern plugins offer widgets without force-placing them. To add the two mockup-matched widgets (**Sidebar: View & Filter** and **Sidebar: Activity**) to `#widgetbar`:
 
 - Open the command palette and run **`Session Sidebar: Setup widget`** (`ctrl+alt+e`), or
-- Add `{ "id": "session-sidebar/sidebar" }` under `"widgets"` in `settings.json` (with `"tabs": "Vertical"`).
+- Add both under `"widgets"` in `settings.json` (with `"tabs": "Vertical"`):
+  `{ "id": "session-sidebar/filter" }` and `{ "id": "session-sidebar/activity" }`.
 
 ## Key commands
 

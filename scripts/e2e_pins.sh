@@ -64,7 +64,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -170,8 +171,8 @@ if (!state.inbox || !(state.inbox.count >= 1)) {
   throw new Error("Expected native Bell inbox count preserved for waiting pinned tab: " + JSON.stringify(state.inbox));
 }
 const wText = (widget.nodes || []).map((n) => n.text || "").join(" ");
-if (!wText.includes("waiting") && !wText.includes("2 pinned")) {
-  throw new Error("Expected #widgetbar text to show waiting or 2 pinned, got: " + wText);
+if (!wText.includes("1")) {
+  throw new Error("Expected Activity Eye widget to show waiting count 1, got: " + wText);
 }
 ' "$HEADS_2" "$ROWS_2" "$WAIT_2" "$STATE_2" "$WIDGET_2"
 
@@ -286,21 +287,21 @@ if (!(yDef < yAlpha2 && yAlpha2 < yBetaHead && yBetaHead < yBeta2)) {
   throw new Error(`Expected native sidebar order restored when Layer 2 off: Def=${yDef} A2=${yAlpha2} Beta=${yBetaHead} B2=${yBeta2}`);
 }
 const wText = (widget.nodes || []).map((n) => n.text || "").join(" ");
-if (!wText.includes("2 pinned") && !wText.includes("waiting")) {
-  throw new Error("Expected #widgetbar to stay active while Layer 2 is off, got: " + wText);
+if (!wText.includes("CSS off")) {
+  throw new Error("Expected Filter widget to indicate CSS off while Layer 2 is off, got: " + wText);
 }
 ' "$CSS_OFF" "$HEADS_OFF" "$ROWS_OFF" "$WIDGET_OFF"
 
-# Verify #widgetbar hover card renders Pinned rows and controls cleanly while Layer 2 is off
-tern ctl --control "$ROOT/ctl1.sock" widgets card session-sidebar/sidebar >/dev/null
+# Verify Activity #widgetbar hover card renders Pinned rows and controls cleanly while Layer 2 is off
+tern ctl --control "$ROOT/ctl1.sock" widgets card session-sidebar/activity >/dev/null
 sleep 0.3
 STATE_CARD="$(tern ctl --control "$ROOT/ctl1.sock" state)"
 CARD_TREE="$(tern ctl --control "$ROOT/ctl1.sock" tree ".wgc .wgc-row")"
 node -e '
 const st = JSON.parse(process.argv[1]);
 const card = JSON.parse(process.argv[2]);
-if (!st.widgets || st.widgets.card !== "session-sidebar/sidebar") {
-  throw new Error("Expected session-sidebar/sidebar widget card open: " + JSON.stringify(st.widgets));
+if (!st.widgets || st.widgets.card !== "session-sidebar/activity") {
+  throw new Error("Expected session-sidebar/activity widget card open: " + JSON.stringify(st.widgets));
 }
 const text = (card.nodes || []).map((n) => n.text || "").join(" ");
 for (const expected of ["Pinned", "Beta-2", "Alpha-2", "Jump", "Unpin", "Collapse", "Unpin all"]) {

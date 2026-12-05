@@ -111,7 +111,7 @@ console.log(target - base);
 
 click_widget_button() {
   local btn_label="$1"
-  tern ctl --control "$CTL" widgets card session-sidebar/sidebar >/dev/null
+  tern ctl --control "$CTL" widgets card session-sidebar/activity >/dev/null
   sleep 0.3
   local btns coords
   btns="$(tern ctl --control "$CTL" tree "button.wgc-plugin-act")"
@@ -133,7 +133,8 @@ cat > "$ROOT/cfg/settings.json" <<'JSON'
 {
   "tabs": "Vertical",
   "widgets": [
-    { "id": "session-sidebar/sidebar" }
+    { "id": "session-sidebar/filter" },
+    { "id": "session-sidebar/activity" }
   ]
 }
 JSON
@@ -317,7 +318,7 @@ sleep 0.2
 tern ctl --control "$CTL" tab 1 >/dev/null
 sleep 0.3
 
-click_widget_button "Activity"
+click_widget_button "Open"
 
 ACT_STATE="$(tern ctl --control "$CTL" state)"
 ACT_OPTIONS="$(tern ctl --control "$CTL" tree "[role='option']")"

@@ -129,13 +129,10 @@ function M.append_pinned_card_rows(
 		tone = if persisted.pinned_collapsed or visible_count == 0 then "muted" else "accent",
 		actions = {
 			{
-				id = "toggle_pin",
-				label = if resolution.focused_pin_index ~= nil then "Unpin tab" else "Pin tab",
-			},
-			{
 				id = "toggle_pinned_collapsed",
 				label = if persisted.pinned_collapsed then "Expand" else "Collapse",
 			},
+			{ id = "unpin_all", label = "Unpin all" },
 			{ id = "manage_pinned", label = "Manage" },
 		},
 	})

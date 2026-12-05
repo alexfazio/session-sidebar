@@ -257,8 +257,8 @@ local cases: { harness.TestCase } = {
 			harness.assert_true(string.find(out_col.sidebar_shape_css, "display: none;") ~= nil, "collapsed CSS hides pinned rows")
 			harness.assert_true(string.find(out_col.sidebar_shape_css, 'content: "PINNED"') == nil, "collapsed CSS hides PINNED heading")
 
-			-- Widget card hides individual pin rows while collapsed, showing Expand action
-			local card_col = out_col.widget.card
+			-- Activity widget card hides individual pin rows while collapsed, showing Expand action
+			local card_col = out_col.activity_widget.card
 			harness.assert_true(card_col ~= nil, "card present when collapsed")
 			if card_col ~= nil then
 				local has_pin_item_row = false
@@ -422,10 +422,10 @@ local cases: { harness.TestCase } = {
 				harness.assert_eq(#instance:get_persisted_state().pins, 1, "pin retained during host state " .. st)
 				harness.assert_eq(out_closed.persisted_dirty, false, "tab_closed during " .. st .. " must not prune pin")
 
-				-- Widget card still displays the offline pin dimmed (tone = "muted") with offline state label
+				-- Activity widget card still displays the offline pin dimmed (tone = "muted") with offline state label
 				local found_dimmed = false
-				if out_reconcile.widget.card ~= nil then
-					for _, row in out_reconcile.widget.card do
+				if out_reconcile.activity_widget.card ~= nil then
+					for _, row in out_reconcile.activity_widget.card do
 						if row.label == "Deploy" and row.tone == "muted" and string.find(row.text, st) ~= nil then
 							found_dimmed = true
 						end
@@ -628,11 +628,11 @@ local cases: { harness.TestCase } = {
 			harness.assert_eq(out_off.sidebar_shape_css_changed, true, "toggle_layer2 off marks CSS changed")
 			harness.assert_eq(out_off.sidebar_shape_css, "", "toggle_layer2 off emits empty CSS string")
 
-			-- While Layer 2 is off, Layer 1 #widgetbar still exposes Pinned rows and actions
-			harness.assert_true(out_off.widget.card ~= nil, "widget card remains available when Layer 2 is off")
+			-- While Layer 2 is off, Layer 1 Activity #widgetbar still exposes Pinned rows and actions
+			harness.assert_true(out_off.activity_widget.card ~= nil, "activity widget card remains available when Layer 2 is off")
 			local saw_beta_row = false
-			if out_off.widget.card ~= nil then
-				for _, row in out_off.widget.card do
+			if out_off.activity_widget.card ~= nil then
+				for _, row in out_off.activity_widget.card do
 					if row.label == "Beta-2" then
 						saw_beta_row = true
 					end
@@ -704,7 +704,7 @@ local cases: { harness.TestCase } = {
 			end
 			local stress_core = core.new({ schema = 1, onboarding_shown = true, layer2_enabled = false, pins = big_pins })
 			local out_big = stress_core:handle(big_snap, { kind = "window_start" })
-			local card = out_big.widget.card
+			local card = out_big.activity_widget.card
 			harness.assert_true(card ~= nil, "card rendered for 40 pins")
 			if card ~= nil then
 				harness.assert_true(#card <= 32, "card rows capped at <= 32 (got " .. tostring(#card) .. ")")
@@ -974,7 +974,7 @@ local cases: { harness.TestCase } = {
 					pins = saved_pins,
 				})
 				local out = inst:handle(snap, { kind = "window_start" })
-				return inst, snap, out.widget.card :: { WidgetCardRowView }
+				return inst, snap, out.activity_widget.card :: { WidgetCardRowView }
 			end
 
 			local function assert_valid_card(card: { WidgetCardRowView }, label: string)

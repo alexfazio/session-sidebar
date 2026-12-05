@@ -10,11 +10,11 @@ It keeps Tern's native three-level vertical sidebar (**Host › Session › Tab*
 
 ## Screenshots (Live Tern 0.9.43)
 
-### Light theme — Layer 1 `#widgetbar` card + Layer 2 lifted `Pinned` zone
-![Session Sidebar in Tern light theme showing lifted Pinned zone and open widget bar card](docs/screenshots/tern-light-layer1-layer2.png)
+### Light theme — Filter & View widget card (`session-sidebar/filter`) + lifted `Pinned` zone
+![Session Sidebar in Tern light theme showing lifted Pinned zone and inline Filter & View widget card](docs/screenshots/tern-light-layer1-layer2.png)
 
-### Dark theme — narrow (~236 px) filtered & sorted sidebar with ellipsis truncation
-![Session Sidebar in Tern dark theme at narrow 236 px sidebar width with active Status filter, Name sort, and clean ellipsis truncation](docs/screenshots/tern-dark-narrow-filtered.png)
+### Dark theme — narrow (~236 px) filtered sidebar + Activity (Eye) triage card (`session-sidebar/activity`)
+![Session Sidebar in Tern dark theme at narrow 236 px sidebar width with active Status filter and Activity Eye card](docs/screenshots/tern-dark-narrow-filtered.png)
 
 ### Layer 1 Activity view (`Group by: Status`) and 5-field Search (`cx:pick`)
 | Activity view (`ctrl+alt+a`) | 5-field Search (`ctrl+alt+q`) |
@@ -46,18 +46,24 @@ Installing the `/tern` subfolder copies only the Tern plugin package (`plugin.to
 tern plugin install github.com/alexfazio/session-sidebar/tern --force
 ```
 
-### Place the `#widgetbar` card (one step)
+### Place the two `#widgetbar` widgets (one step)
+
+Session Sidebar offers two compact widgets mirroring the top-right Filter and Eye controls in the reference mockup:
+
+- **`session-sidebar/filter` (`Sidebar: View & Filter`, funnel icon):** Hover for inline 1-click `Group by`, `Sort by`, `Hosts`, `Status`, `Sessions`, and `Reset` / `CSS: On/Off` / `Search` controls; click to open the full searchable View/Filter picker.
+- **`session-sidebar/activity` (`Sidebar: Activity`, eye icon):** Shows live waiting/failed/done badges across all hosts; click to toggle Activity view directly; hover for live `Jump`, `Mark seen`, and `Pinned` controls.
 
 Tern plugins offer widgets and never force-place them into your bar automatically. On first launch, Session Sidebar displays a single one-time info toast pointing to setup:
 
-1. Open Tern's command palette and run **`Session Sidebar: Setup widget`** (`ctrl+alt+e`), which opens Tern's native widget editor (`edit_widgets`) so you can add **Session Sidebar** (`session-sidebar/sidebar`).
-2. Or add it directly to `settings.json`:
+1. Open Tern's command palette and run **`Session Sidebar: Setup widget`** (`ctrl+alt+e`), which opens Tern's native widget editor (`edit_widgets`) so you can add **Sidebar: View & Filter** (`session-sidebar/filter`) and **Sidebar: Activity** (`session-sidebar/activity`).
+2. Or add both directly to `settings.json`:
 
    ```json
    {
      "tabs": "Vertical",
      "widgets": [
-       { "id": "session-sidebar/sidebar" }
+       { "id": "session-sidebar/filter" },
+       { "id": "session-sidebar/activity" }
      ]
    }
    ```
@@ -70,7 +76,7 @@ All 17 commands are available in Tern's command palette under the **Session Side
 
 | Command palette title | Action ID | Default keybind | What it does |
 | --- | --- | --- | --- |
-| Session Sidebar: Setup widget | `plugin.session-sidebar.setup_widget` | `ctrl+alt+e` | Opens Tern's native widget editor (`edit_widgets`) to place `session-sidebar/sidebar`. |
+| Session Sidebar: Setup widget | `plugin.session-sidebar.setup_widget` | `ctrl+alt+e` | Opens Tern's native widget editor (`edit_widgets`) to place `session-sidebar/filter` and `session-sidebar/activity`. |
 | Session Sidebar: Next waiting session | `plugin.session-sidebar.next_waiting` | `ctrl+alt+n` | Jumps oldest-first through `Needs you` then `Failed` tabs across all hosts and sessions. |
 | Session Sidebar: Previous waiting session | `plugin.session-sidebar.previous_waiting` | `ctrl+alt+b` | Cycles backward through waiting and failed tabs across all hosts and sessions. |
 | Session Sidebar: Mark seen / Dismiss | `plugin.session-sidebar.mark_seen` | `ctrl+alt+m` | Clears an unseen `Done`, `Failed`, or alert mark on the focused tab, or opens a picker for background items without stealing focus. |
