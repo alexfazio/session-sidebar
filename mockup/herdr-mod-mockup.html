@@ -1,0 +1,4353 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper" data-marks="color">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Herdr Desktop + Session Sidebar (Native Herdr Mod Mockup)</title>
+  <style>
+    /* =====================================================================
+       Exact Herdr Desktop Design Tokens
+       - Paper (Light): pixel-sampled from live herdr-app 0.1.20
+       - Graphite (Dark): Herdr built-in dark theme
+       - Merino Dark: Alex's ~/.config/herdr-app/themes/merino-dark.json
+       ===================================================================== */
+    :root,
+    html[data-theme="paper"] {
+      color-scheme: light;
+      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      --font-mono: Menlo, "SF Mono", ui-monospace, Consolas, monospace;
+
+      --desktop-bg: #e5e5e1;
+      --harness-bg: rgba(255, 255, 255, 0.86);
+      --harness-border: #d5d5d2;
+
+      /* Herdr theme() tokens — Paper (Light) */
+      --chrome: #f1f1ee;
+      --background: #ffffff;
+      --surface: #ffffff;
+      --canvas: #f6f6f3;
+      --popover: #ffffff;
+      --raised: #f7f7f5;
+      --hover: #e6e6e3;
+      --selected: #e0e0dd;
+      --border: #dbdbd9;
+      --input: #d1d1ce;
+      --foreground: #1b1b1e;
+      --muted: #555558;
+      --dim: #7f7f81;
+      --accent: #0969da;
+      --accent-soft: rgba(9, 105, 218, 0.14);
+      --accent-soft-hover: rgba(9, 105, 218, 0.22);
+      --solid: #1b1b1e;
+      --solid-foreground: #ffffff;
+      --selection: #d4e6fb;
+
+      /* Status tokens (pixel-matched from herdr-app Paper) */
+      --blocked: #c93c2c;
+      --blocked-bg: rgba(201, 60, 44, 0.15);
+      --failed: #b91c1c;
+      --failed-bg: rgba(185, 28, 28, 0.14);
+      --working: #9a6700;
+      --done: #1a7f37;
+      --idle: #7f7f81;
+
+      /* Space PALETTE (ansi6, ansi3, ansi4, ansi5, ansi2, ansi1) */
+      --ansi1: #c93c2c;
+      --ansi2: #1a7f37;
+      --ansi3: #9a6700;
+      --ansi4: #0969da;
+      --ansi5: #8250df;
+      --ansi6: #1b7c83;
+
+      --win-border: rgba(0, 0, 0, 0.14);
+      --win-shadow: 0 24px 70px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+      --pop-shadow: 0 12px 34px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+      --backdrop: rgba(15, 17, 21, 0.28);
+      --mark-bg: rgba(234, 179, 8, 0.28);
+
+      scrollbar-color: rgba(27, 27, 30, 0.22) transparent;
+    }
+
+    html[data-theme="graphite"] {
+      color-scheme: dark;
+      --desktop-bg: #101114;
+      --harness-bg: rgba(26, 27, 31, 0.92);
+      --harness-border: #2c2d33;
+
+      --chrome: #1c1d20;
+      --background: #141518;
+      --surface: #1f2024;
+      --canvas: #18191c;
+      --popover: #232429;
+      --raised: #292a30;
+      --hover: #28292e;
+      --selected: #313238;
+      --border: #2d2e34;
+      --input: #3a3b42;
+      --foreground: #ececef;
+      --muted: #a4a6ae;
+      --dim: #74767f;
+      --accent: #5b9cf6;
+      --accent-soft: rgba(91, 156, 246, 0.18);
+      --accent-soft-hover: rgba(91, 156, 246, 0.28);
+      --solid: #ececef;
+      --solid-foreground: #141518;
+      --selection: #264266;
+
+      --blocked: #f26c63;
+      --blocked-bg: rgba(242, 108, 99, 0.16);
+      --failed: #ff6b6b;
+      --failed-bg: rgba(255, 107, 107, 0.18);
+      --working: #e3a73b;
+      --done: #4ade80;
+      --idle: #74767f;
+
+      --ansi1: #f26c63;
+      --ansi2: #4ade80;
+      --ansi3: #e3a73b;
+      --ansi4: #5b9cf6;
+      --ansi5: #b794f4;
+      --ansi6: #38bdf8;
+
+      --win-border: rgba(255, 255, 255, 0.10);
+      --win-shadow: 0 28px 80px rgba(0, 0, 0, 0.62), 0 0 0 0.5px rgba(0, 0, 0, 0.65);
+      --pop-shadow: 0 18px 46px rgba(0, 0, 0, 0.54), 0 2px 8px rgba(0, 0, 0, 0.36);
+      --backdrop: rgba(0, 0, 0, 0.52);
+      --mark-bg: rgba(227, 167, 59, 0.30);
+
+      scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+    }
+
+    html[data-theme="merino-dark"] {
+      color-scheme: dark;
+      --desktop-bg: #080b10;
+      --harness-bg: rgba(18, 23, 31, 0.94);
+      --harness-border: #262e39;
+
+      --chrome: #161b22;
+      --background: #0d1117;
+      --surface: #161b22;
+      --canvas: #12171e;
+      --popover: #1c2128;
+      --raised: #21262d;
+      --hover: #21262d;
+      --selected: #282e37;
+      --border: #30363d;
+      --input: #3b434d;
+      --foreground: #e6edf3;
+      --muted: #9da7b3;
+      --dim: #768390;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.17);
+      --accent-soft-hover: rgba(88, 166, 255, 0.27);
+      --solid: #e6edf3;
+      --solid-foreground: #0d1117;
+      --selection: #264f78;
+
+      --blocked: #ff7b72;
+      --blocked-bg: rgba(255, 123, 114, 0.16);
+      --failed: #ff7b72;
+      --failed-bg: rgba(255, 123, 114, 0.18);
+      --working: #d29922;
+      --done: #3fb950;
+      --idle: #768390;
+
+      --ansi1: #ff7b72;
+      --ansi2: #3fb950;
+      --ansi3: #d29922;
+      --ansi4: #58a6ff;
+      --ansi5: #bc8cff;
+      --ansi6: #39c5cf;
+
+      --win-border: rgba(255, 255, 255, 0.10);
+      --win-shadow: 0 28px 80px rgba(0, 0, 0, 0.68), 0 0 0 0.5px rgba(0, 0, 0, 0.72);
+      --pop-shadow: 0 18px 46px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.42);
+      --backdrop: rgba(0, 0, 0, 0.56);
+      --mark-bg: rgba(210, 153, 34, 0.30);
+
+      scrollbar-color: rgba(230, 237, 243, 0.18) transparent;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--desktop-bg);
+      color: var(--foreground);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      padding: 10px 14px 12px;
+      gap: 9px;
+      overflow: hidden;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    /* =====================================================================
+       Outside-the-window Preview Strip (NOT part of Herdr Desktop)
+       ===================================================================== */
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 5px 10px;
+      border-radius: 9px;
+      background: var(--harness-bg);
+      border: 1px solid var(--harness-border);
+      font-size: 12px;
+      flex: none;
+    }
+
+    .proto-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .proto-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--hover);
+      color: var(--muted);
+    }
+
+    .proto-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--foreground);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .proto-sub {
+      color: var(--dim);
+      font-size: 11.5px;
+    }
+
+    .proto-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--hover);
+      gap: 2px;
+    }
+
+    .seg button {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      color: var(--muted);
+      transition: background 120ms, color 120ms;
+    }
+
+    .seg button[aria-pressed="true"] {
+      background: var(--popover);
+      color: var(--foreground);
+      font-weight: 500;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .proto-btn {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      color: var(--foreground);
+      background: var(--raised);
+      border: 1px solid var(--border);
+      transition: background 100ms;
+    }
+
+    .proto-btn:hover { background: var(--hover); }
+
+    /* =====================================================================
+       Herdr Desktop Window (layouts/main.json: row -> [sidebar, work])
+       ===================================================================== */
+    .herdr-window {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      background: var(--chrome);
+      border-radius: 12px;
+      border: 1px solid var(--win-border);
+      box-shadow: var(--win-shadow);
+      overflow: hidden;
+    }
+
+    /* ── Left Column: Sidebar (default 268px, rail 76px) ── */
+    .sidebar {
+      position: relative;
+      width: var(--sb-w, 268px);
+      min-width: 76px;
+      max-width: 440px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      background: var(--chrome);
+      user-select: none;
+    }
+
+    .sidebar.is-rail {
+      width: 76px !important;
+    }
+
+    .sidebar-resizer {
+      position: absolute;
+      top: 46px;
+      right: -3px;
+      bottom: 8px;
+      width: 6px;
+      cursor: col-resize;
+      z-index: 12;
+    }
+
+    .sidebar-resizer::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 2px;
+      border-radius: 2px;
+      background: transparent;
+      transition: background 120ms;
+    }
+
+    .sidebar-resizer:hover::after,
+    .sidebar-resizer.is-dragging::after {
+      background: var(--accent);
+    }
+
+    .sidebar.is-rail .sidebar-resizer { display: none; }
+
+    /* sidebar-top (46px, matches layouts/main.json traffic_lights [12, 16]) */
+    .sidebar-top {
+      height: 46px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 8px 0 12px;
+    }
+
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .traffic-lights span {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16);
+    }
+
+    .tl-red { background: #ff5f57; }
+    .tl-yellow { background: #febc2e; }
+    .tl-green { background: #28c840; }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .sidebar.is-rail .top-actions { display: none; }
+
+    /* Herdr native sheet-side 26x26 rounded(7) icon button */
+    .h-icon-btn {
+      position: relative;
+      width: 26px;
+      height: 26px;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 7px;
+      color: var(--dim);
+      transition: background 90ms, color 90ms;
+    }
+
+    .h-icon-btn:hover {
+      background: var(--hover);
+      color: var(--foreground);
+    }
+
+    .h-icon-btn[aria-pressed="true"],
+    .h-icon-btn[aria-expanded="true"] {
+      background: var(--selected);
+      color: var(--foreground);
+    }
+
+    .h-icon-btn svg { width: 15px; height: 15px; flex: none; }
+
+    .btn-dot {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 1.5px var(--chrome);
+    }
+
+    .btn-dot.is-blocked { background: var(--blocked); }
+
+    .btn-count {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3.5px;
+      border-radius: 999px;
+      background: var(--blocked);
+      color: #ffffff;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 14px;
+      text-align: center;
+      box-shadow: 0 0 0 1.5px var(--chrome);
+    }
+
+    /* Native Herdr Search bar (sheet-side/main.js h(28) rounded(7) bg(hover)) */
+    .sb-search-wrap {
+      padding: 4px 8px 4px;
+      flex: none;
+    }
+
+    .sidebar.is-rail .sb-search-wrap { display: none; }
+
+    .sb-search {
+      height: 28px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 8px 0 9px;
+      border-radius: 7px;
+      background: var(--hover);
+      border: 1px solid transparent;
+      color: var(--dim);
+      transition: background 90ms, border-color 90ms;
+    }
+
+    .sb-search:focus-within {
+      background: var(--background);
+      border-color: var(--accent);
+      color: var(--foreground);
+    }
+
+    .sb-search svg { width: 13px; height: 13px; flex: none; color: var(--dim); }
+
+    .sb-search input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: none;
+      font: inherit;
+      font-size: 12.5px;
+      color: var(--foreground);
+      outline: none;
+    }
+
+    .sb-search input::placeholder { color: var(--dim); }
+    .sb-search input::-webkit-search-cancel-button { display: none; }
+
+    .sb-search-hint {
+      font-size: 10.5px;
+      color: var(--dim);
+      flex: none;
+    }
+
+    .sb-search-clear {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: var(--dim);
+      flex: none;
+    }
+
+    .sb-search-clear:hover { background: var(--hover); color: var(--foreground); }
+    .sb-search-clear svg { width: 11px; height: 11px; }
+
+    /* Active filter strip (only shown when non-default filters active) */
+    .filter-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin: 2px 8px 4px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      flex: none;
+    }
+
+    .filter-banner button {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .filter-banner button:hover { background: var(--accent-soft-hover); }
+    .sidebar.is-rail .filter-banner { display: none; }
+
+    /* Sticky outside-filter current tab */
+    .outside-wrap {
+      flex: none;
+      padding: 4px 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .outside-label {
+      margin: 0 0 2px;
+      padding: 0 8px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--dim);
+    }
+
+    .sidebar.is-rail .outside-wrap { display: none; }
+
+    /* Unified Scrollable List */
+    .sb-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 2px 8px 8px;
+      scrollbar-width: thin;
+    }
+
+    .sidebar.is-rail .sb-scroll {
+      padding: 4px 0 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    /* Section Headings (matches sheet-side/main.js heading: h(30) 11.5px dim) */
+    .sec-head {
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 0 8px;
+      margin-top: 6px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--dim);
+      cursor: pointer;
+    }
+
+    .sec-head:first-child { margin-top: 2px; }
+    .sec-head:hover { background: var(--hover); color: var(--muted); }
+
+    .sec-head-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .sec-head-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sec-head.tone-blocked .sec-head-title { color: var(--blocked); }
+    .sec-head.tone-failed .sec-head-title { color: var(--failed); }
+    .sec-head.tone-working .sec-head-title { color: var(--working); }
+    .sec-head.tone-done .sec-head-title { color: var(--done); }
+
+    .sec-count {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--dim);
+      opacity: 0.85;
+    }
+
+    .sec-chev {
+      width: 11px;
+      height: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--dim);
+      flex: none;
+    }
+
+    .sec-chev svg { width: 11px; height: 11px; }
+
+    /* Host Header (exact spaces.js machine header: h(26) px(8) gap(7) 11px dim) */
+    .host-head {
+      height: 26px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 8px;
+      margin-top: 6px;
+      border-radius: 7px;
+      font-size: 11px;
+      color: var(--dim);
+      cursor: pointer;
+    }
+
+    .host-head:first-child { margin-top: 2px; }
+    .host-head:hover { background: var(--hover); }
+    .host-head .host-ico {
+      width: 13px;
+      height: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    .host-head .host-ico svg { width: 13px; height: 13px; }
+
+    .host-name {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .host-state {
+      font-size: 10.5px;
+      color: var(--dim);
+      flex: none;
+    }
+
+    .host-add {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: var(--dim);
+      opacity: 0;
+      transition: opacity 90ms, background 90ms, color 90ms;
+    }
+
+    .host-head:hover .host-add,
+    .host-add:focus-visible { opacity: 1; }
+    .host-add:hover { background: var(--selected); color: var(--foreground); }
+    .host-add svg { width: 12px; height: 12px; }
+
+    .host-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex: none;
+      background: var(--ansi2);
+    }
+
+    .host-dot.is-offline { background: var(--dim); opacity: 0.65; }
+
+    /* Space Header (= Group, 1:1 with Herdr Space, spaces.js row grammar) */
+    .space-block {
+      position: relative;
+    }
+
+    .space-head {
+      position: relative;
+      height: 29px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 8px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .space-head.is-worktree { padding-left: 22px; }
+    .space-head:hover { background: var(--hover); }
+    .space-head.is-active-space { color: var(--foreground); font-weight: 500; }
+    .space-head.is-offline { opacity: 0.56; }
+    .space-head.is-dragging { opacity: 0.42; }
+
+    .space-mark-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      flex: none;
+    }
+
+    .space-mark-letter {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .space-wt-ico {
+      width: 13px;
+      height: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--dim);
+      flex: none;
+    }
+    .space-wt-ico svg { width: 13px; height: 13px; }
+
+    .space-title {
+      flex: 0 1 auto;
+      min-width: 44px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .space-git {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--dim);
+      overflow: hidden;
+    }
+
+    .space-git-branch {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 96px;
+    }
+
+    .space-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex: none;
+    }
+
+    .space-add {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: var(--dim);
+      opacity: 0;
+    }
+
+    .space-head:hover .space-add,
+    .space-add:focus-visible { opacity: 1; }
+    .space-add:hover { background: var(--selected); color: var(--foreground); }
+    .space-add svg { width: 12px; height: 12px; }
+
+    .space-tabs {
+      list-style: none;
+      margin: 0 0 3px;
+      padding: 0 0 0 12px;
+      position: relative;
+    }
+
+    .space-tabs::before {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 2px;
+      bottom: 4px;
+      width: 1px;
+      background: var(--border);
+      opacity: 0.7;
+    }
+
+    .flat-tabs {
+      list-style: none;
+      margin: 0 0 4px;
+      padding: 0;
+    }
+
+    .space-empty {
+      padding: 4px 10px 6px;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    /* Tab Row (= Session, native sheet-side/agents.js 30px rounded(7) row) */
+    .tab-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 30px;
+      min-width: 0;
+      padding: 4px 8px;
+      gap: 7px;
+      border-radius: 7px;
+      color: var(--foreground);
+      cursor: pointer;
+    }
+
+    .tab-row:hover { background: var(--hover); }
+    .tab-row.is-current { background: var(--selected); }
+    .tab-row.is-idle:not(.is-current) .tab-title { color: var(--muted); }
+    .tab-row.is-offline { opacity: 0.56; }
+    .tab-row.is-dragging { opacity: 0.42; }
+
+    /* Drop insertion indicator (exact spaces.js 2px accent bar) */
+    .drop-before::before,
+    .drop-after::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      right: 2px;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--accent);
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .drop-before::before { top: -1px; }
+    .drop-after::after { bottom: -1px; }
+
+    /* Multi-pane tab card (uses Herdr native border/raised/selected tokens) */
+    .tab-row.is-multipane {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 3px 4px;
+      gap: 1px;
+      margin: 2px 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--raised);
+    }
+
+    .tab-row.is-multipane:hover { background: var(--hover); }
+    .tab-row.is-multipane.is-current {
+      background: var(--selected);
+      border-color: var(--input);
+    }
+
+    .pane-subrow {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      padding: 3px 5px;
+      border-radius: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .pane-subrow:hover { background: rgba(127, 127, 129, 0.10); }
+    .pane-subrow.is-focused-pane { background: rgba(127, 127, 129, 0.12); }
+
+    .row-main {
+      flex: 1 1 0;
+      min-width: 0;
+      width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .row-line1 {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      min-height: 20px;
+    }
+
+    .prog-ico {
+      width: 15px;
+      height: 15px;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--foreground);
+      margin-top: 2px;
+    }
+
+    .tab-row:not(.is-detailed) .prog-ico { margin-top: 0; }
+    .prog-ico svg { width: 15px; height: 15px; display: block; }
+
+    .tab-row.is-detailed {
+      align-items: flex-start;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+
+    .tab-title {
+      flex: 0 1 auto;
+      min-width: 36px;
+      font-size: 13px;
+      line-height: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tab-row.is-current .tab-title { font-weight: 500; }
+
+    .tab-title mark {
+      background: var(--mark-bg);
+      color: inherit;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    .tab-ctx {
+      flex: 0 2 auto;
+      min-width: 0;
+      max-width: 88px;
+      font-size: 11.5px;
+      color: var(--dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex: none;
+      margin-left: auto;
+    }
+
+    .tab-age {
+      font-size: 11px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Hover Pin + Close buttons (replaces age on hover, matching agents.js line 222) */
+    .row-hover-actions {
+      display: none;
+      align-items: center;
+      gap: 1px;
+    }
+
+    .tab-row:hover .row-line1 .row-hover-actions,
+    .tab-row:hover .pane-subrow:first-child .row-hover-actions,
+    .tab-row:focus-within .row-line1 .row-hover-actions {
+      display: inline-flex;
+    }
+
+    .tab-row:hover .row-line1 .tab-age,
+    .tab-row:hover .pane-subrow:first-child .tab-age,
+    .tab-row:focus-within .row-line1 .tab-age {
+      display: none;
+    }
+
+    .row-act-btn {
+      width: 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: var(--dim);
+    }
+
+    .row-act-btn:hover { background: var(--selected); color: var(--foreground); }
+    .tab-row.is-current .row-act-btn:hover { background: var(--hover); }
+    .row-act-btn svg { width: 12.5px; height: 12.5px; }
+
+    /* Activity 2nd line */
+    .row-sub {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      font-size: 11.5px;
+      line-height: 16px;
+      color: var(--dim);
+    }
+
+    .row-sub-msg {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Native Herdr Status Marks (exact sheet-side/agents.js mark()) */
+    .st-pill {
+      height: 18px;
+      padding: 0 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1;
+      flex: none;
+      white-space: nowrap;
+    }
+
+    .st-pill.is-blocked {
+      background: var(--blocked-bg);
+      color: var(--blocked);
+    }
+
+    .st-pill.is-failed {
+      background: var(--failed-bg);
+      color: var(--failed);
+    }
+
+    .st-pill.is-compact { padding: 0 4.5px; }
+
+    .st-slot {
+      width: 14px;
+      height: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    .st-spinner {
+      width: 12px;
+      height: 12px;
+      color: var(--working);
+      animation: herdr-spin 900ms linear infinite;
+    }
+
+    @keyframes herdr-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .st-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    .st-dot.is-done { background: var(--done); }
+    .st-dot.is-blocked { background: var(--blocked); }
+    .st-dot.is-failed { background: var(--failed); }
+    .st-dot.is-idle {
+      border: 1.5px solid var(--idle);
+      background: transparent;
+      opacity: 0.72;
+    }
+
+    /* Disconnected Hosts Drawer (above native footer) */
+    .disc-drawer {
+      flex: none;
+      border-top: 1px solid var(--border);
+      padding: 4px 8px;
+    }
+
+    .sidebar.is-rail .disc-drawer { display: none; }
+
+    .disc-toggle {
+      width: 100%;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .disc-toggle:hover { background: var(--hover); color: var(--muted); }
+
+    .disc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 4px 2px 2px;
+    }
+
+    .disc-row {
+      height: 26px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 6px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    .disc-row svg { width: 13px; height: 13px; flex: none; }
+    .disc-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .disc-reconnect {
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--foreground);
+      background: var(--raised);
+      border: 1px solid var(--border);
+    }
+
+    .disc-reconnect:hover { background: var(--hover); }
+
+    /* Native Herdr Footer (sheet-side/main.js h(32) border_t(1)) */
+    .sb-footer {
+      height: 32px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .sidebar.is-rail .sb-footer {
+      justify-content: center;
+      gap: 2px;
+      padding: 0 4px;
+    }
+
+    .sb-machine-btn {
+      height: 26px;
+      max-width: 196px;
+      min-width: 0;
+      padding: 0 8px;
+      gap: 7px;
+      display: inline-flex;
+      align-items: center;
+      border-radius: 7px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .sb-machine-btn:hover { background: var(--hover); color: var(--foreground); }
+    .sb-machine-btn svg { width: 14px; height: 14px; flex: none; }
+    .sb-machine-btn .sb-machine-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sb-machine-btn .chev {
+      width: 12px;
+      height: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--dim);
+      flex: none;
+    }
+    .sb-machine-btn .chev svg { width: 12px; height: 12px; }
+
+    /* Folded Rail Items (exact spaces.js / agents.js rail geometry) */
+    .rail-item {
+      position: relative;
+      width: 36px;
+      height: 28px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: var(--muted);
+    }
+
+    .rail-item:hover { background: var(--hover); color: var(--foreground); }
+    .rail-item.is-current { background: var(--selected); color: var(--foreground); }
+
+    .rail-sep {
+      width: 24px;
+      height: 1px;
+      background: var(--border);
+      margin: 4px 0;
+    }
+
+    .rail-expand {
+      width: 32px;
+      height: 26px;
+      border-radius: 6px;
+      color: var(--dim);
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: auto;
+    }
+
+    .rail-expand:hover { background: var(--hover); color: var(--foreground); }
+
+    .no-results {
+      padding: 18px 12px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--dim);
+    }
+
+    /* =====================================================================
+       Right Column: Herdr Work Area (sheet-tabs + rounded sheet + sheet-pane)
+       ===================================================================== */
+    .work {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--chrome);
+    }
+
+    /* Native Herdr sheet-tabs (46px tall, TAB_HEIGHT 35px, foot-left/right 9px) */
+    .sheet-tabs {
+      height: 46px;
+      flex: none;
+      display: flex;
+      align-items: flex-end;
+      padding: 0 12px 0 4px;
+      gap: 2px;
+      user-select: none;
+    }
+
+    .tab-strip {
+      display: flex;
+      align-items: flex-end;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tab-strip::-webkit-scrollbar { display: none; }
+
+    .htab-slot {
+      position: relative;
+      height: 35px;
+      display: flex;
+      align-items: flex-start;
+      flex: none;
+    }
+
+    .htab-slot.is-active {
+      padding: 0 9px;
+    }
+
+    .htab-foot {
+      position: absolute;
+      bottom: 0;
+      width: 9px;
+      height: 9px;
+      color: var(--background);
+      pointer-events: none;
+    }
+
+    .htab-foot.left { left: 0; }
+    .htab-foot.right { right: 0; }
+
+    .htab {
+      height: 35px;
+      padding: 0 13px;
+      gap: 7px;
+      display: inline-flex;
+      align-items: center;
+      border-radius: 9px 9px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background 80ms;
+    }
+
+    .htab:hover { background: var(--hover); color: var(--foreground); }
+
+    .htab-slot.is-active .htab {
+      background: var(--background);
+      color: var(--foreground);
+      font-weight: 500;
+    }
+
+    .htab .prog-ico { width: 14px; height: 14px; opacity: 0.65; }
+    .htab-slot.is-active .htab .prog-ico { opacity: 1; }
+    .htab .prog-ico svg { width: 14px; height: 14px; }
+
+    .htab-name {
+      max-width: 170px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .htab-close {
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: var(--dim);
+    }
+
+    .htab-close:hover { background: var(--hover); color: var(--foreground); }
+    .htab-close svg { width: 12px; height: 12px; }
+
+    .tabs-new-btn {
+      width: 28px;
+      height: 28px;
+      margin-bottom: 3px;
+      margin-left: 2px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      flex: none;
+    }
+
+    .tabs-new-btn:hover { background: var(--hover); color: var(--foreground); }
+    .tabs-new-btn svg { width: 15px; height: 15px; }
+
+    .tabs-spacer { flex: 1; }
+
+    .tabs-panels {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      margin-bottom: 3px;
+      flex: none;
+    }
+
+    .panel-btn {
+      height: 28px;
+      padding: 0 9px;
+      gap: 6px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .panel-btn:hover { background: var(--hover); color: var(--foreground); }
+    .panel-btn[aria-pressed="true"] { background: var(--selected); color: var(--foreground); }
+    .panel-btn svg { width: 14px; height: 14px; }
+
+    /* Work Body: Rounded Sheet (radii 11px, 8px right/bottom margin) */
+    .work-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      padding: 0 8px 8px 0;
+    }
+
+    .sheet {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      background: var(--background);
+      border-radius: 11px;
+      overflow: hidden;
+    }
+
+    .panes-stage {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      gap: 1px;
+      background: var(--border);
+    }
+
+    .term-pane {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--background);
+      border: 1px solid transparent;
+    }
+
+    .panes-stage.is-split .term-pane.is-focused {
+      border-color: var(--accent);
+    }
+
+    /* Native sheet-pane header (h(32) px(14) gap(8) 12.5px — borderless in native Herdr) */
+    .pane-head {
+      height: 32px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px;
+      font-size: 12.5px;
+      user-select: none;
+    }
+
+    .pane-head .prog-ico { width: 14px; height: 14px; }
+    .pane-head .prog-ico svg { width: 14px; height: 14px; }
+    .pane-name { font-weight: 500; color: var(--foreground); white-space: nowrap; }
+    .pane-cwd {
+      flex: 1;
+      min-width: 0;
+      color: var(--dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pane-zoom-pill {
+      height: 20px;
+      padding: 0 7px;
+      gap: 5px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .pane-zoom-pill:hover { background: var(--accent-soft-hover); }
+    .pane-zoom-pill svg { width: 12px; height: 12px; }
+
+    .pane-controls {
+      display: none;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .pane-head:hover .pane-controls { display: inline-flex; }
+
+    .pane-ctl-btn {
+      padding: 3px;
+      border-radius: 4px;
+      color: var(--dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pane-ctl-btn:hover { background: var(--hover); color: var(--foreground); }
+    .pane-ctl-btn svg { width: 14px; height: 14px; }
+
+    /* Authentic Terminal Body (terminal_padding: [6, 18], Menlo 12px) */
+    .term-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 18px 14px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--foreground);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .t-line { white-space: pre-wrap; word-break: break-word; }
+    .t-dim { color: var(--dim); }
+    .t-muted { color: var(--muted); }
+    .t-accent { color: var(--accent); }
+    .t-green { color: var(--ansi2); }
+    .t-amber { color: var(--ansi3); }
+    .t-red { color: var(--blocked); }
+    .t-bold { font-weight: 600; }
+
+    .t-prompt-box {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--raised);
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 560px;
+    }
+
+    .t-prompt-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--foreground);
+    }
+
+    .t-prompt-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .t-choice {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--input);
+      background: var(--background);
+      color: var(--foreground);
+    }
+
+    .t-choice:hover { background: var(--hover); }
+    .t-choice.is-primary {
+      background: var(--solid);
+      border-color: var(--solid);
+      color: var(--solid-foreground);
+    }
+    .t-choice.is-primary:hover { opacity: 0.88; }
+
+    .term-statusline {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .term-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--background);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .term-input-row input {
+      flex: 1;
+      border: none;
+      background: none;
+      font: inherit;
+      color: var(--foreground);
+      outline: none;
+    }
+
+    .term-input-row input::placeholder { color: var(--dim); font-family: var(--font-ui); }
+
+    /* Optional Right Panel (Files / Changes — native Herdr panel) */
+    .side-panel {
+      width: 280px;
+      flex: none;
+      border-left: 1px solid var(--border);
+      background: var(--background);
+      display: flex;
+      flex-direction: column;
+      font-size: 12.5px;
+    }
+
+    .side-panel-head {
+      height: 32px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .side-panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .panel-row {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+    }
+
+    .panel-row:hover { background: var(--hover); color: var(--foreground); }
+    .diff-add { color: var(--ansi2); font-family: var(--font-mono); font-size: 11px; }
+    .diff-del { color: var(--blocked); font-family: var(--font-mono); font-size: 11px; }
+
+    /* =====================================================================
+       Native Herdr Overlays: Popovers, Context Menus, Dialogs, Toasts
+       (matches mods/menu/main.js, mods/sheet-side/menus.js, mods/prompt/main.js)
+       ===================================================================== */
+    .h-popover {
+      position: fixed;
+      z-index: 60;
+      min-width: 212px;
+      padding: 5px;
+      border-radius: 10px;
+      background: var(--popover);
+      border: 1px solid var(--border);
+      box-shadow: var(--pop-shadow);
+      font-size: 12.8px;
+      color: var(--foreground);
+      user-select: none;
+    }
+
+    .h-pop-title {
+      padding: 5px 8px 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .h-menu-item {
+      width: 100%;
+      height: 31px;
+      padding: 0 8px;
+      gap: 9px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      text-align: left;
+      color: var(--foreground);
+      font-size: 12.8px;
+    }
+
+    .h-menu-item:hover,
+    .h-menu-item.is-active { background: var(--hover); }
+    .h-menu-item[aria-disabled="true"] { opacity: 0.42; cursor: default; pointer-events: none; }
+    .h-menu-item .mi-ico {
+      width: 14px;
+      height: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      flex: none;
+    }
+    .h-menu-item .mi-ico svg { width: 14px; height: 14px; }
+    .h-menu-item .mi-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .h-menu-item .mi-val { font-size: 11.5px; color: var(--dim); flex: none; }
+    .h-menu-item .mi-hint { font-size: 11px; color: var(--dim); flex: none; }
+    .h-menu-item .mi-right {
+      width: 13px;
+      height: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--dim);
+      flex: none;
+    }
+    .h-menu-item .mi-right svg { width: 13px; height: 13px; }
+    .h-menu-item.is-danger { color: var(--blocked); }
+    .h-menu-item.is-danger .mi-ico { color: var(--blocked); }
+
+    .h-menu-sep {
+      height: 1px;
+      margin: 4px 7px;
+      background: var(--border);
+    }
+
+    /* Native Herdr 6-color space swatch strip (sheet-side/menus.js line 179) */
+    .swatch-row {
+      height: 33px;
+      padding: 0 6px;
+      gap: 3px;
+      display: flex;
+      align-items: center;
+    }
+
+    .swatch-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .swatch-btn:hover { background: var(--hover); }
+    .swatch-chip {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+    }
+    .swatch-chip svg { width: 11px; height: 11px; }
+
+    /* Checkbox indicator in multi-select popovers */
+    .h-check-box {
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      border: 1px solid var(--input);
+      background: var(--background);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    .h-check-box.is-checked {
+      background: var(--solid);
+      border-color: var(--solid);
+      color: var(--solid-foreground);
+    }
+
+    .h-check-box svg { width: 11px; height: 11px; }
+
+    /* Inbox Popover */
+    .inbox-pop {
+      width: 320px;
+      max-height: 390px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .inbox-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .inbox-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .inbox-row:hover { background: var(--hover); }
+    .inbox-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .inbox-top { display: flex; align-items: center; gap: 6px; }
+    .inbox-name { font-size: 12.5px; font-weight: 500; color: var(--foreground); truncate: true; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inbox-meta { font-size: 11px; color: var(--dim); }
+    .inbox-msg { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inbox-empty {
+      padding: 24px 16px;
+      text-align: center;
+      color: var(--dim);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .inbox-empty strong { color: var(--foreground); font-weight: 500; }
+
+    /* Native Herdr Modal Dialogs (mods/prompt/main.js & mods/confirm/main.js) */
+    dialog.h-dialog {
+      width: min(390px, calc(100vw - 32px));
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--popover);
+      color: var(--foreground);
+      box-shadow: var(--pop-shadow);
+      overflow: hidden;
+    }
+
+    dialog.h-dialog::backdrop { background: var(--backdrop); }
+
+    .h-dialog-inner {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .h-dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .h-dialog-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--foreground);
+    }
+
+    .h-dialog-esc { font-size: 11px; color: var(--dim); }
+
+    .h-dialog-label {
+      margin: 16px 0 7px;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    .h-dialog-input {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--input);
+      background: var(--background);
+      font: inherit;
+      font-size: 12.8px;
+      color: var(--foreground);
+    }
+
+    .h-dialog-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .h-dialog-detail {
+      margin: 12px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .h-dialog-hint {
+      margin: 6px 0 0;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    .h-dialog-foot {
+      margin-top: 20px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .h-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--input);
+      background: var(--raised);
+      color: var(--foreground);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .h-btn:hover { opacity: 0.88; }
+
+    .h-btn.is-primary {
+      background: var(--solid);
+      border-color: var(--solid);
+      color: var(--solid-foreground);
+    }
+
+    /* Native Herdr Toast (mods/toast/main.js) */
+    .h-toast-stack {
+      position: absolute;
+      right: 18px;
+      bottom: 18px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .h-toast {
+      pointer-events: auto;
+      width: 292px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--popover);
+      border: 1px solid var(--border);
+      box-shadow: var(--pop-shadow);
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      cursor: pointer;
+    }
+
+    .h-toast:hover { border-color: var(--input); }
+    .h-toast-title { font-size: 12.5px; font-weight: 500; color: var(--foreground); }
+    .h-toast-body { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+    /* Tooltip (native gpui-kit tooltip style) */
+    .h-tooltip {
+      position: fixed;
+      z-index: 90;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--popover);
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+      font-size: 11.5px;
+      color: var(--foreground);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .st-spinner { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="proto-bar" aria-label="Prototype preview controls">
+    <div class="proto-left">
+      <span class="proto-pill">Herdr Mod End-State Mockup</span>
+      <span class="proto-title">1:1 Herdr Spaces · Native <code>sheet-tabs</code> · Native <code>gpui-kit</code> Components</span>
+    </div>
+    <div class="proto-controls">
+      <div class="seg" role="group" aria-label="Herdr Theme">
+        <button type="button" data-set-theme="paper" aria-pressed="true">Paper</button>
+        <button type="button" data-set-theme="graphite" aria-pressed="false">Graphite</button>
+        <button type="button" data-set-theme="merino-dark" aria-pressed="false">Merino Dark</button>
+      </div>
+      <div class="seg" role="group" aria-label="Space Marks">
+        <button type="button" data-set-marks="color" aria-pressed="true">Color dot</button>
+        <button type="button" data-set-marks="letter" aria-pressed="false">Letter</button>
+      </div>
+      <button type="button" class="proto-btn" id="sim-event">Simulate agent update</button>
+      <button type="button" class="proto-btn" id="open-shortcuts">Shortcuts</button>
+      <button type="button" class="proto-btn" id="reset-demo">Reset</button>
+    </div>
+  </header>
+
+  <div class="herdr-window" id="herdr-window">
+    <aside class="sidebar" id="sidebar" aria-label="Session Sidebar">
+      <div class="sidebar-top">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="tl-red"></span>
+          <span class="tl-yellow"></span>
+          <span class="tl-green"></span>
+        </div>
+        <div class="top-actions">
+          <button type="button" class="h-icon-btn" id="btn-view" aria-label="View & filter" aria-haspopup="menu" aria-expanded="false" data-tip="View &amp; filter (⌥⇧V)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2"/>
+              <path d="M7.5 9h9M9.2 12.2h5.6M10.8 15.4h2.4"/>
+            </svg>
+            <span class="btn-dot" id="view-dot" hidden></span>
+          </button>
+          <button type="button" class="h-icon-btn" id="btn-activity" aria-label="Activity view" aria-pressed="false" data-tip="Activity view (right-click: Status filter)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.2 12s3.5-6.5 9.8-6.5S21.8 12 21.8 12s-3.5 6.5-9.8 6.5S2.2 12 2.2 12Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <span class="btn-dot is-blocked" id="activity-dot" hidden></span>
+          </button>
+          <button type="button" class="h-icon-btn" id="btn-inbox" aria-label="Inbox" aria-haspopup="dialog" aria-expanded="false" data-tip="Inbox (Needs attention)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10.268 21a2 2 0 0 0 3.464 0"/>
+              <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>
+            </svg>
+            <span class="btn-count" id="inbox-count" hidden></span>
+          </button>
+          <button type="button" class="h-icon-btn" id="btn-rail" aria-label="Fold sidebar" data-tip="Fold sidebar (⌘\)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"/>
+              <path d="M9.5 4v16"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <search class="sb-search-wrap">
+        <div class="sb-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"/>
+            <path d="m20 20-4-4"/>
+          </svg>
+          <input id="sb-search-input" type="search" placeholder="Filter spaces, tabs, agents…" aria-label="Filter spaces, tabs, hosts, and agents" spellcheck="false">
+          <span class="sb-search-hint" id="sb-search-hint">/</span>
+          <button type="button" class="sb-search-clear" id="sb-search-clear" aria-label="Clear filter" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </search>
+
+      <div class="filter-banner" id="filter-banner" hidden>
+        <span id="filter-banner-text"></span>
+        <button type="button" id="filter-banner-clear">Reset</button>
+      </div>
+
+      <div class="outside-wrap" id="outside-wrap" hidden>
+        <p class="outside-label">Open tab (outside filter)</p>
+        <ul class="flat-tabs" id="outside-list"></ul>
+      </div>
+
+      <nav class="sb-scroll" id="sb-list" aria-label="Spaces and tabs"></nav>
+
+      <section class="disc-drawer" id="disc-drawer" aria-label="Disconnected hosts" hidden></section>
+
+      <footer class="sb-footer" id="sb-footer"></footer>
+
+      <div class="sidebar-resizer" id="sb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"></div>
+    </aside>
+
+    <div class="work">
+      <div class="sheet-tabs" id="sheet-tabs" role="tablist" aria-label="Active space tabs"></div>
+      <div class="work-body">
+        <main class="sheet" id="sheet" aria-label="Terminal workspace">
+          <div class="panes-stage" id="panes-stage"></div>
+          <aside class="side-panel" id="side-panel" hidden aria-label="Workspace panel"></aside>
+        </main>
+      </div>
+    </div>
+
+    <div class="h-toast-stack" id="toast-stack" aria-live="polite"></div>
+  </div>
+
+  <!-- Dynamic Popovers & Context Menus -->
+  <div class="h-popover" id="view-popover" role="menu" aria-label="View options" hidden></div>
+  <div class="h-popover" id="sub-popover" role="menu" aria-label="Submenu" hidden></div>
+  <div class="h-popover inbox-pop" id="inbox-popover" role="dialog" aria-label="Needs attention" hidden></div>
+  <div class="h-popover" id="context-menu" role="menu" aria-label="Actions" hidden></div>
+  <div class="h-tooltip" id="tooltip" role="tooltip" hidden></div>
+
+  <!-- Native Herdr Prompt Dialog (mods/prompt/main.js) -->
+  <dialog class="h-dialog" id="rename-dialog" closedby="any" aria-labelledby="rename-title">
+    <form method="dialog" class="h-dialog-inner" id="rename-form">
+      <div class="h-dialog-head">
+        <h1 class="h-dialog-title" id="rename-title">Rename</h1>
+        <span class="h-dialog-esc">Esc</span>
+      </div>
+      <label class="h-dialog-label" for="rename-input">Name</label>
+      <input class="h-dialog-input" id="rename-input" type="text" maxlength="64" spellcheck="false">
+      <p class="h-dialog-hint" id="rename-hint">Leave empty to keep the current name.</p>
+      <div class="h-dialog-foot">
+        <button type="submit" class="h-btn" value="cancel">Cancel</button>
+        <button type="submit" class="h-btn is-primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Native Herdr Confirm Dialog (mods/confirm/main.js) -->
+  <dialog class="h-dialog" id="confirm-dialog" closedby="any" aria-labelledby="confirm-title">
+    <form method="dialog" class="h-dialog-inner" id="confirm-form">
+      <div class="h-dialog-head">
+        <h1 class="h-dialog-title" id="confirm-title">Confirm</h1>
+        <span class="h-dialog-esc">Esc</span>
+      </div>
+      <p class="h-dialog-detail" id="confirm-detail"></p>
+      <div class="h-dialog-foot">
+        <button type="submit" class="h-btn" value="cancel">Cancel</button>
+        <button type="submit" class="h-btn is-primary" value="confirm" id="confirm-ok">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Keyboard Shortcuts Reference Dialog -->
+  <dialog class="h-dialog" id="shortcuts-dialog" closedby="any" aria-labelledby="shortcuts-title">
+    <form method="dialog" class="h-dialog-inner">
+      <div class="h-dialog-head">
+        <h1 class="h-dialog-title" id="shortcuts-title">Keyboard shortcuts</h1>
+        <span class="h-dialog-esc">Esc</span>
+      </div>
+      <div style="margin-top:12px; display:flex; flex-direction:column; gap:6px; font-size:12.5px;">
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Next / prev attention tab</span><kbd style="color:var(--dim);">⌥] / ⌥[</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Mark active tab seen</span><kbd style="color:var(--dim);">⌥M</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Toggle View &amp; filter</span><kbd style="color:var(--dim);">⌥⇧V</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Collapse / expand all spaces</span><kbd style="color:var(--dim);">⌥⇧C</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Reopen closed tab (fresh shell)</span><kbd style="color:var(--dim);">⌥⇧T</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Rename active tab</span><kbd style="color:var(--dim);">F2</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Focus sidebar filter</span><kbd style="color:var(--dim);">/</kbd></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Fold / expand sidebar rail</span><kbd style="color:var(--dim);">⌘\</kbd></div>
+      </div>
+      <div class="h-dialog-foot">
+        <button type="submit" class="h-btn is-primary" value="close">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="sr-only" id="live-region" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =====================================================================
+         Native Herdr SVG Icon Set (verbatim from ~/.config/herdr-app/)
+         ===================================================================== */
+      const UI_ICONS = {
+        sidebar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>',
+        plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
+        server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/></svg>',
+        monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8.5 20h7M12 16v4"/></svg>',
+        settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>',
+        chevDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+        chevRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+        check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+        pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>',
+        pinOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></svg>',
+        spinner: '<svg class="st-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4" stroke-opacity="0.24"/><path d="M12 2.6a9.4 9.4 0 0 1 9.4 9.4"/></svg>',
+        branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="7.5" r="2"/><path d="M6 7.5v9M18 9.5c0 4.5-6.5 3.5-11 7.5"/></svg>',
+        rename: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>',
+        x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+        close16: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+        layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg>',
+        clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+        circleCheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg>',
+        file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+        changes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2V14a4 4 0 0 0 4 4h5.8M13 15l2.8 3-2.8 3"/></svg>',
+        splitRight: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10"/></svg>',
+        splitDown: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 8h12"/></svg>',
+        zoom: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>',
+        unzoom: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5 14 2M6.5 9.5 2 14"/></svg>',
+        footLeft: '<svg class="htab-foot left" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="M0 9A9 9 0 0 0 9 0V9Z"/></svg>',
+        footRight: '<svg class="htab-foot right" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="M0 0A9 9 0 0 0 9 9H0Z"/></svg>',
+        arrowUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>',
+        arrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+      };
+
+      /* Native Herdr Program Icons (~/.config/herdr-app/icons/*.svg) */
+      const PROG_ICONS = {
+        pi: '<svg viewBox="0 0 800 800" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"/><path fill="currentColor" d="M517.36 400H634.72V634.72H517.36Z"/></svg>',
+        claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"/></svg>',
+        codex: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4.5" fill="#4f63ff"/><path d="M8.2 9.2l2.6 2.8-2.6 2.8M12.6 14.8h3.4" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        gemini: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg>',
+        shell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></svg>',
+        docker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#2496ED" d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></svg>',
+      };
+
+      const PALETTE = [
+        ["ansi6", "Cyan", "#1b8a7e"],
+        ["ansi3", "Yellow", "#c8653a"],
+        ["ansi4", "Blue", "#3f74d9"],
+        ["ansi5", "Magenta", "#7461e0"],
+        ["ansi2", "Green", "#2f8f55"],
+        ["ansi1", "Red", "#c24f84"],
+      ];
+
+      const STATUS_ORDER = ["blocked", "failed", "working", "done", "idle"];
+      const STATUS_META = {
+        blocked: { label: "Needs you", rank: 5 },
+        failed:  { label: "Failed",    rank: 4 },
+        working: { label: "Working",   rank: 3 },
+        done:    { label: "Done",      rank: 2 },
+        idle:    { label: "Idle",      rank: 1 },
+      };
+
+      const SORTS = {
+        manual: "Manual",
+        updated: "Recent state age",
+        name: "Name (A–Z)",
+      };
+
+      const GROUP_MODES = {
+        host: "Host",
+        space: "Space",
+        status: "Status",
+      };
+
+      /* =====================================================================
+         Realistic Seed Dataset (1:1 Herdr Machines -> Spaces -> Tabs -> Panes)
+         ===================================================================== */
+      function buildInitialState() {
+        const now = Date.now();
+        const mins = (m) => now - m * 60000;
+
+        return {
+          theme: "paper",
+          marks: "color",
+          rail: false,
+          sidebarWidth: 268,
+          groupBy: "host",       // host | space | status
+          sortBy: "manual",      // manual | updated | name
+          activity: false,       // Eye toggle: 2-line detailed + urgency grouping (keeps Pinned!)
+          hostsFilter: new Set(["local", "hetzner-devbox", "mbp", "gpu-box-02"]),
+          statusFilter: new Set(STATUS_ORDER),
+          query: "",
+          collapsed: new Set(["host:gpu-box-02"]),
+          discOpen: false,
+          activePanel: null,     // null | "files" | "changes"
+          activeTabId: "tab-cicd-623",
+          activePaneId: "pane-cicd-1",
+          pinned: ["tab-release", "tab-dev-1435", "tab-scratch"],
+          closedStack: [],
+          simCounter: 0,
+
+          machines: [
+            { id: "local", name: "This computer", local: true, online: true },
+            { id: "hetzner-devbox", name: "hetzner-devbox", local: false, online: true },
+            { id: "mbp", name: "mbp", local: false, online: true },
+            { id: "gpu-box-02", name: "gpu-box-02", local: false, online: false, reason: "unreachable" },
+          ],
+
+          spaces: [
+            {
+              id: "sp-cicd", machine: "local", name: "cicd", color: "ansi4",
+              folder: "~/GitHub/paradigma/staging", branch: "alexfazio/CICD-623", ahead: 2, behind: 0, worktree: false,
+              files: ["scripts/watch_reviews.py", "workflows/staging-gate.yml", "tests/test_gate.py", "README.md"],
+              changes: [{ file: "scripts/watch_reviews.py", add: 42, del: 9 }, { file: "tests/test_gate.py", add: 64, del: 4 }],
+              tabs: ["tab-cicd-623", "tab-dev-1435", "tab-scratch"],
+            },
+            {
+              id: "sp-sidebar", machine: "local", name: "session-sidebar", color: "ansi6",
+              folder: "~/GitHub/session-sidebar", branch: "herdr-mod", ahead: 1, behind: 0, worktree: true,
+              files: ["herdr/mod.json", "herdr/main.js", "mockup/herdr-mod-mockup.html", "README.md"],
+              changes: [{ file: "mockup/herdr-mod-mockup.html", add: 410, del: 0 }],
+              tabs: ["tab-release", "tab-herdr-ui"],
+            },
+            {
+              id: "sp-wayfinder", machine: "hetzner-devbox", name: "wayfinder", color: "ansi5",
+              folder: "~/src/wayfinder", branch: "feat/eval-runner", ahead: 0, behind: 1, worktree: false,
+              files: ["evals/runner.py", "evals/ledger.json", "configs/math-extended.toml"],
+              changes: [{ file: "evals/runner.py", add: 88, del: 17 }],
+              tabs: ["tab-eval-split", "tab-fly-4026", "tab-docker-logs"],
+            },
+            {
+              id: "sp-rupture", machine: "mbp", name: "rupture-os", color: "ansi3",
+              folder: "~/code/rupture-os", branch: "rupture-os/staging", ahead: 3, behind: 0, worktree: false,
+              files: ["kernel/scheduler.rs", "crates/ipc/src/lib.rs", "Cargo.toml"],
+              changes: [{ file: "kernel/scheduler.rs", add: 19, del: 6 }],
+              tabs: ["tab-rupture-diag", "tab-migration-err"],
+            },
+            {
+              id: "sp-kyoto", machine: "gpu-box-02", name: "kyoto-bench", color: "ansi2",
+              folder: "~/bench/kyoto", branch: "main", ahead: 0, behind: 0, worktree: false,
+              files: ["bench/throughput.py", "results/latest.json"],
+              changes: [],
+              tabs: ["tab-kyoto-run"],
+            },
+          ],
+
+          tabs: {
+            "tab-cicd-623": {
+              id: "tab-cicd-623", space: "sp-cicd", name: "CICD-623", updatedAt: mins(2), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-cicd-1", program: "pi", name: "oh-my-pi", cwd: "~/wt/alexfazio-CICD-623", branch: "alexfazio/CICD-623",
+                  status: "working", summary: "Verifying post-merge Codex review verdicts (13/20)",
+                  lines: [
+                    { cls: "t-muted", text: "Checking staging lineage and queued artifacts..." },
+                    { cls: "t-dim", text: "tool: linear.list_issues(team='CICD', state='in_progress')" },
+                    { cls: "", text: "Verified 13 of the first 20 eligible Codex reviews in CICD-623." },
+                    { cls: "t-amber", text: "⠋ Waiting for background job bg_5 — monitoring remaining 7 reviews" },
+                  ],
+                },
+              ],
+            },
+            "tab-dev-1435": {
+              id: "tab-dev-1435", space: "sp-cicd", name: "DEV-1435", updatedAt: mins(9), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-dev-1", program: "claude", name: "Claude Code", cwd: "~/GitHub/paradigma/staging", branch: "alexfazio/DEV-1435",
+                  status: "blocked", summary: "Waiting for approval to run staging schema check",
+                  prompt: {
+                    title: "Needs your approval",
+                    body: "Run `uv run pytest tests/integration/test_schema_drift.py -q` against staging read-only replica?",
+                    choices: ["Approve & run", "Run unit tests only", "Cancel"],
+                  },
+                  lines: [
+                    { cls: "t-muted", text: "Analyzed migration 0048_session_index.sql (0 destructive locks)." },
+                    { cls: "t-red", text: "✋ Waiting for permission before executing staging schema verification." },
+                  ],
+                },
+              ],
+            },
+            "tab-scratch": {
+              id: "tab-scratch", space: "sp-cicd", name: "scratch shell", updatedAt: mins(42), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-scratch-1", program: "shell", name: "zsh", cwd: "~/GitHub/paradigma/staging", branch: "staging",
+                  status: "idle", summary: "zsh · ~/GitHub/paradigma/staging",
+                  lines: [
+                    { cls: "t-dim", text: "alex@macbook ~/GitHub/paradigma/staging (staging)" },
+                    { cls: "", text: "$ git status -sb" },
+                    { cls: "t-green", text: "## staging...origin/staging" },
+                  ],
+                },
+              ],
+            },
+            "tab-release": {
+              id: "tab-release", space: "sp-sidebar", name: "Release notes", updatedAt: mins(5), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-rel-1", program: "codex", name: "Codex", cwd: "~/GitHub/session-sidebar", branch: "herdr-mod",
+                  status: "done", summary: "Drafted v0.3.0 Herdr mod changelog and install guide",
+                  lines: [
+                    { cls: "t-muted", text: "Collected commits from v0.2.0..HEAD." },
+                    { cls: "t-green", text: "✓ Finished drafting release notes in CHANGELOG.md (ready to review)." },
+                  ],
+                },
+              ],
+            },
+            "tab-herdr-ui": {
+              id: "tab-herdr-ui", space: "sp-sidebar", name: "Sidebar GPUI layout", updatedAt: mins(14), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-ui-1", program: "gemini", name: "Gemini", cwd: "~/GitHub/session-sidebar", branch: "herdr-mod",
+                  status: "working", summary: "Checking gpui-kit Popover focus traps and rail width",
+                  lines: [
+                    { cls: "t-dim", text: "Reading ~/.config/herdr-app/mods/sheet-side/spaces.js" },
+                    { cls: "t-amber", text: "⠋ Validating native theme tokens for Paper and Graphite..." },
+                  ],
+                },
+              ],
+            },
+            "tab-eval-split": {
+              id: "tab-eval-split", space: "sp-wayfinder", name: "Eval matrix + logs", updatedAt: mins(4), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-eval-1", program: "pi", name: "oh-my-pi", cwd: "~/src/wayfinder", branch: "feat/eval-runner",
+                  status: "blocked", summary: "Confirm shard count (4 vs 8) for physics-extended-v1",
+                  prompt: {
+                    title: "Question from agent",
+                    body: "physics-extended-v1 has 640 tasks. Launch with 4 parallel workers or 8 workers?",
+                    choices: ["Use 4 workers", "Use 8 workers"],
+                  },
+                  lines: [
+                    { cls: "t-muted", text: "Prepared evaluation matrix config for physics-extended-v1." },
+                    { cls: "t-red", text: "✋ Waiting for your choice on worker concurrency." },
+                  ],
+                },
+                {
+                  id: "pane-eval-2", program: "shell", name: "tail -f ledger", cwd: "~/src/wayfinder", branch: "feat/eval-runner",
+                  status: "working", summary: "Streaming live eval worker heartbeat on hetzner-devbox",
+                  lines: [
+                    { cls: "t-dim", text: "[12:51:04] shard-1: 48/160 solved (pass@1 79.2%)" },
+                    { cls: "t-dim", text: "[12:52:19] shard-2: 52/160 solved (pass@1 80.8%)" },
+                    { cls: "t-green", text: "[12:54:02] ledger synced -> evals/ledger.json" },
+                  ],
+                },
+              ],
+            },
+            "tab-fly-4026": {
+              id: "tab-fly-4026", space: "sp-wayfinder", name: "FLY-4026", updatedAt: mins(31), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-fly-1", program: "claude", name: "Claude Code", cwd: "~/src/wayfinder", branch: "feat/eval-runner",
+                  status: "done", summary: "All 18 regression tests green after retry-jitter fix",
+                  lines: [
+                    { cls: "t-muted", text: "Applied exponential jitter to RPC polling loop." },
+                    { cls: "t-green", text: "✓ 18 passed in 2.41s" },
+                  ],
+                },
+              ],
+            },
+            "tab-docker-logs": {
+              id: "tab-docker-logs", space: "sp-wayfinder", name: "redis-worker", updatedAt: mins(95), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-doc-1", program: "docker", name: "docker compose", cwd: "~/src/wayfinder", branch: "feat/eval-runner",
+                  status: "idle", summary: "Container healthy · 0 restarts",
+                  lines: [
+                    { cls: "t-dim", text: "redis-1  | Ready to accept connections tcp" },
+                    { cls: "t-dim", text: "worker-1 | Connected to queue default (concurrency=4)" },
+                  ],
+                },
+              ],
+            },
+            "tab-rupture-diag": {
+              id: "tab-rupture-diag", space: "sp-rupture", name: "Expand diagram export", updatedAt: mins(19), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-rup-1", program: "pi", name: "oh-my-pi", cwd: "~/code/rupture-os", branch: "rupture-os/staging",
+                  status: "working", summary: "Rendering SVG bounds check for IPC topology",
+                  lines: [
+                    { cls: "t-muted", text: "cargo test -p ipc-graph -- --nocapture" },
+                    { cls: "t-amber", text: "⠋ Compiling ipc-graph v0.4.2 (mbp)" },
+                  ],
+                },
+              ],
+            },
+            "tab-migration-err": {
+              id: "tab-migration-err", space: "sp-rupture", name: "Kernel ABI check", updatedAt: mins(7), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-err-1", program: "codex", name: "Codex", cwd: "~/code/rupture-os", branch: "rupture-os/staging",
+                  status: "failed", summary: "cargo check exited 1: mismatched syscall struct size",
+                  lines: [
+                    { cls: "t-red", text: "error[E0512]: cannot transmute between types of different sizes" },
+                    { cls: "t-dim", text: "  --> crates/ipc/src/lib.rs:142:18" },
+                    { cls: "t-red", text: "Process reported status: error (exit code 101)" },
+                  ],
+                },
+              ],
+            },
+            "tab-kyoto-run": {
+              id: "tab-kyoto-run", space: "sp-kyoto", name: "Throughput sweep", updatedAt: mins(185), zoomedPane: null,
+              panes: [
+                {
+                  id: "pane-kyo-1", program: "shell", name: "bash", cwd: "~/bench/kyoto", branch: "main",
+                  status: "idle", summary: "Cached snapshot while gpu-box-02 is unreachable",
+                  lines: [
+                    { cls: "t-dim", text: "Host gpu-box-02 is currently unreachable." },
+                    { cls: "t-dim", text: "Click Reconnect in the Disconnected hosts drawer to re-attach via hc." },
+                  ],
+                },
+              ],
+            },
+          },
+        };
+      }
+
+      let state = buildInitialState();
+      let dragState = null;
+      let openMenuKind = null;
+      let openSubKind = null;
+      let renameCtx = null;
+      let confirmAction = null;
+
+      /* =====================================================================
+         DOM References & Helpers
+         ===================================================================== */
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const sidebarEl = $("#sidebar");
+      const sbListEl = $("#sb-list");
+      const outsideWrapEl = $("#outside-wrap");
+      const outsideListEl = $("#outside-list");
+      const discDrawerEl = $("#disc-drawer");
+      const sbFooterEl = $("#sb-footer");
+      const sheetTabsEl = $("#sheet-tabs");
+      const panesStageEl = $("#panes-stage");
+      const sidePanelEl = $("#side-panel");
+      const searchInputEl = $("#sb-search-input");
+      const searchClearEl = $("#sb-search-clear");
+      const searchHintEl = $("#sb-search-hint");
+      const filterBannerEl = $("#filter-banner");
+      const filterBannerTextEl = $("#filter-banner-text");
+      const viewBtn = $("#btn-view");
+      const viewDot = $("#view-dot");
+      const activityBtn = $("#btn-activity");
+      const activityDot = $("#activity-dot");
+      const inboxBtn = $("#btn-inbox");
+      const inboxCountEl = $("#inbox-count");
+      const railBtn = $("#btn-rail");
+      const viewPop = $("#view-popover");
+      const subPop = $("#sub-popover");
+      const inboxPop = $("#inbox-popover");
+      const ctxMenu = $("#context-menu");
+      const tooltipEl = $("#tooltip");
+      const toastStack = $("#toast-stack");
+      const liveRegion = $("#live-region");
+      const renameDialog = $("#rename-dialog");
+      const renameTitle = $("#rename-title");
+      const renameInput = $("#rename-input");
+      const confirmDialog = $("#confirm-dialog");
+      const confirmTitle = $("#confirm-title");
+      const confirmDetail = $("#confirm-detail");
+      const shortcutsDialog = $("#shortcuts-dialog");
+
+      const announce = (msg) => { liveRegion.textContent = msg; };
+
+      function getMachine(id) { return state.machines.find((m) => m.id === id); }
+      function getSpace(id) { return state.spaces.find((s) => s.id === id); }
+      function getTab(id) { return state.tabs[id]; }
+      function spaceOfTab(tabId) { const t = getTab(tabId); return t ? getSpace(t.space) : null; }
+      function machineOfSpace(sp) { return sp ? getMachine(sp.machine) : null; }
+      function machineOfTab(tabId) { return machineOfSpace(spaceOfTab(tabId)); }
+
+      function tabStatus(tab) {
+        return tab.panes.reduce((best, p) => {
+          return (STATUS_META[p.status]?.rank ?? 0) > (STATUS_META[best]?.rank ?? 0) ? p.status : best;
+        }, "idle");
+      }
+
+      function tabLeadPane(tab) {
+        return tab.panes.find((p) => p.status === "blocked" || p.status === "failed")
+          || tab.panes.find((p) => p.program !== "shell")
+          || tab.panes[0];
+      }
+
+      function formatAge(ts) {
+        const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+        if (mins < 1) return "<1m";
+        if (mins < 60) return `${mins}m`;
+        const hrs = Math.floor(mins / 60);
+        return hrs < 24 ? `${hrs}h` : `${Math.floor(hrs / 24)}d`;
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      function highlightMatch(text, q) {
+        if (!q) return escapeHtml(text);
+        const idx = text.toLowerCase().indexOf(q);
+        if (idx < 0) return escapeHtml(text);
+        return `${escapeHtml(text.slice(0, idx))}<mark>${escapeHtml(text.slice(idx, idx + q.length))}</mark>${escapeHtml(text.slice(idx + q.length))}`;
+      }
+
+      function statusMarkHtml(status, compact = false) {
+        if (status === "blocked") {
+          return `<span class="st-pill is-blocked${compact ? " is-compact" : ""}">${compact ? "!" : "Needs you"}</span>`;
+        }
+        if (status === "failed") {
+          return `<span class="st-pill is-failed${compact ? " is-compact" : ""}">${compact ? "!" : "Failed"}</span>`;
+        }
+        if (status === "working") {
+          return `<span class="st-slot" aria-label="Working">${UI_ICONS.spinner}</span>`;
+        }
+        if (status === "done") {
+          return `<span class="st-slot" aria-label="Done"><span class="st-dot is-done"></span></span>`;
+        }
+        return `<span class="st-slot" aria-label="Idle"><span class="st-dot is-idle"></span></span>`;
+      }
+
+      function attentionTabs() {
+        return Object.values(state.tabs)
+          .filter((tab) => {
+            const st = tabStatus(tab);
+            return st === "blocked" || st === "failed";
+          })
+          .sort((a, b) => STATUS_META[tabStatus(b)].rank - STATUS_META[tabStatus(a)].rank || b.updatedAt - a.updatedAt);
+      }
+
+      function matchesTab(tab) {
+        const sp = getSpace(tab.space);
+        const mach = machineOfSpace(sp);
+        if (!sp || !mach) return false;
+        if (!state.hostsFilter.has(mach.id)) return false;
+        const st = tabStatus(tab);
+        if (!state.statusFilter.has(st)) return false;
+        if (!state.query) return true;
+        const q = state.query;
+        const hay = [
+          tab.name,
+          sp.name,
+          sp.branch,
+          mach.name,
+          ...tab.panes.flatMap((p) => [p.name, p.program, p.summary]),
+        ].join(" ").toLowerCase();
+        return hay.includes(q);
+      }
+
+      function sortTabs(list) {
+        if (state.sortBy === "manual") return list;
+        if (state.sortBy === "name") {
+          return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+        }
+        return [...list].sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+      }
+
+      function spaceMarkHtml(sp) {
+        const entry = PALETTE.find(([tok]) => tok === sp.color) || PALETTE[0];
+        if (state.marks === "letter") {
+          const ch = (sp.name.trim()[0] || "?").toUpperCase();
+          return `<span class="space-mark-letter" style="background:${entry[2]}">${escapeHtml(ch)}</span>`;
+        }
+        return `<span class="space-mark-dot" style="background:var(--${entry[0]})"></span>`;
+      }
+
+      function gitTailHtml(sp) {
+        const parts = [];
+        if (sp.branch && sp.branch !== "main" && sp.branch !== "master" && sp.branch !== sp.name) {
+          parts.push(`<span class="space-git-branch">${escapeHtml(sp.branch)}</span>`);
+        }
+        if (sp.ahead > 0) parts.push(`<span>↑${sp.ahead}</span>`);
+        if (sp.behind > 0) parts.push(`<span>↓${sp.behind}</span>`);
+        return parts.length ? `<span class="space-git">${parts.join("")}</span>` : "";
+      }
+
+      /* =====================================================================
+         Native Herdr Toast
+         ===================================================================== */
+      function showToast({ title, body, tone = "done", tabId = null }) {
+        const el = document.createElement("div");
+        el.className = "h-toast";
+        const dotClass = tone === "blocked" ? "is-blocked" : tone === "failed" ? "is-failed" : tone === "done" ? "is-done" : "is-idle";
+        el.innerHTML = `
+          <span class="st-slot" style="margin-top:2px;"><span class="st-dot ${dotClass}"></span></span>
+          <div style="min-width:0; flex:1;">
+            <div class="h-toast-title">${escapeHtml(title)}</div>
+            <div class="h-toast-body">${escapeHtml(body)}</div>
+          </div>
+        `;
+        if (tabId) {
+          el.addEventListener("click", () => {
+            selectTab(tabId);
+            el.remove();
+          });
+        }
+        toastStack.appendChild(el);
+        setTimeout(() => el.remove(), 4200);
+      }
+
+      /* =====================================================================
+         Core State Actions
+         ===================================================================== */
+      function selectTab(tabId, paneId = null) {
+        const tab = getTab(tabId);
+        if (!tab) return;
+        state.activeTabId = tabId;
+        state.activePaneId = paneId && tab.panes.some((p) => p.id === paneId) ? paneId : tab.panes[0]?.id ?? null;
+        // Selecting a done tab marks it seen automatically only on explicit Alt+M or viewing?
+        // Keep Done visible until Mark seen (Alt+M) or user clicks Mark seen so user sees the badge clearly,
+        // matching Alex's mockup workflow.
+        renderAll();
+      }
+
+      function togglePin(tabId) {
+        const idx = state.pinned.indexOf(tabId);
+        if (idx >= 0) {
+          state.pinned.splice(idx, 1);
+          announce("Unpinned tab");
+        } else {
+          state.pinned.unshift(tabId);
+          announce("Pinned tab to top");
+        }
+        renderAll();
+      }
+
+      function markSeen(tabId) {
+        const tab = getTab(tabId);
+        if (!tab) return;
+        let changed = false;
+        for (const p of tab.panes) {
+          if (p.status === "done" || p.status === "failed") {
+            p.status = "idle";
+            changed = true;
+          }
+        }
+        if (changed) {
+          tab.updatedAt = Date.now();
+          announce(`Marked ${tab.name} seen`);
+          renderAll();
+        }
+      }
+
+      function createTab(spaceId, customName = null) {
+        const sp = getSpace(spaceId);
+        if (!sp) return;
+        const num = sp.tabs.length + 1;
+        const id = `tab-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+        const paneId = `pane-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+        const name = customName || `shell ${num}`;
+        state.tabs[id] = {
+          id, space: sp.id, name, updatedAt: Date.now(), zoomedPane: null,
+          panes: [{
+            id: paneId, program: "shell", name: "zsh", cwd: sp.folder, branch: sp.branch,
+            status: "idle", summary: `zsh · ${sp.folder}`,
+            lines: [
+              { cls: "t-dim", text: `${sp.folder} (${sp.branch || "main"})` },
+              { cls: "", text: "$ " },
+            ],
+          }],
+        };
+        sp.tabs.push(id);
+        state.collapsed.delete(`space:${sp.id}`);
+        selectTab(id, paneId);
+        announce(`Created tab ${name} in ${sp.name}`);
+      }
+
+      function createSpace(machineId) {
+        const mach = getMachine(machineId);
+        if (!mach || !mach.online) return;
+        const id = `sp-${Date.now()}`;
+        const idx = state.spaces.length + 1;
+        const color = PALETTE[idx % PALETTE.length][0];
+        const sp = {
+          id, machine: mach.id, name: `workspace-${idx}`, color,
+          folder: `~/projects/workspace-${idx}`, branch: "main", ahead: 0, behind: 0, worktree: false,
+          files: ["README.md"], changes: [], tabs: [],
+        };
+        state.spaces.push(sp);
+        state.collapsed.delete(`host:${mach.id}`);
+        createTab(id, "Claude Code");
+        const newTab = getTab(sp.tabs[0]);
+        if (newTab) {
+          newTab.panes[0].program = "claude";
+          newTab.panes[0].name = "Claude Code";
+          newTab.panes[0].summary = "Ready for instructions";
+        }
+        renderAll();
+      }
+
+      function performCloseTab(tabId) {
+        const tab = getTab(tabId);
+        const sp = spaceOfTab(tabId);
+        if (!tab || !sp) return;
+        const idx = sp.tabs.indexOf(tabId);
+        const pinIdx = state.pinned.indexOf(tabId);
+        state.closedStack.push({
+          spaceId: sp.id, name: tab.name, program: tab.panes[0]?.program || "shell",
+          cwd: tab.panes[0]?.cwd || sp.folder, branch: sp.branch, pinIdx,
+        });
+        sp.tabs.splice(idx, 1);
+        state.pinned = state.pinned.filter((id) => id !== tabId);
+        delete state.tabs[tabId];
+        if (state.activeTabId === tabId) {
+          const next = sp.tabs[idx] || sp.tabs[idx - 1] || Object.keys(state.tabs)[0] || null;
+          state.activeTabId = next;
+          state.activePaneId = next ? state.tabs[next].panes[0]?.id ?? null : null;
+        }
+        renderAll();
+      }
+
+      function requestCloseTab(tabId) {
+        const tab = getTab(tabId);
+        if (!tab) return;
+        const st = tabStatus(tab);
+        if (st === "working" || st === "blocked" || st === "failed") {
+          openConfirm(
+            `Close "${tab.name}"?`,
+            `This tab is currently ${STATUS_META[st].label.toLowerCase()}. Closing ends its terminal; ⌥⇧T opens a fresh shell in the same space.`,
+            () => performCloseTab(tabId)
+          );
+          return;
+        }
+        performCloseTab(tabId);
+      }
+
+      function closeOtherTabs(tabId) {
+        const sp = spaceOfTab(tabId);
+        if (!sp) return;
+        const others = sp.tabs.filter((id) => id !== tabId);
+        if (!others.length) return;
+        const activeCount = others.filter((id) => ["working", "blocked", "failed"].includes(tabStatus(getTab(id)))).length;
+        const doClose = () => others.forEach((id) => performCloseTab(id));
+        if (activeCount > 0) {
+          openConfirm(
+            `Close ${others.length} other ${others.length === 1 ? "tab" : "tabs"}?`,
+            `${activeCount} of them ${activeCount === 1 ? "is" : "are"} running or waiting for attention.`,
+            doClose
+          );
+        } else doClose();
+      }
+
+      function requestCloseSpace(spaceId) {
+        const sp = getSpace(spaceId);
+        if (!sp) return;
+        openConfirm(
+          `Close space "${sp.name}"?`,
+          `This ends all ${sp.tabs.length} ${sp.tabs.length === 1 ? "tab" : "tabs"} in ${sp.name}.`,
+          () => {
+            [...sp.tabs].forEach((tid) => performCloseTab(tid));
+            state.spaces = state.spaces.filter((s) => s.id !== spaceId);
+            renderAll();
+          }
+        );
+      }
+
+      function reopenClosedTab() {
+        const entry = state.closedStack.pop();
+        if (!entry) return;
+        const sp = getSpace(entry.spaceId) || state.spaces[0];
+        if (!sp) return;
+        createTab(sp.id, entry.name);
+        const created = getTab(state.activeTabId);
+        if (created) {
+          created.panes[0].program = entry.program;
+          created.panes[0].lines = [
+            { cls: "t-dim", text: `Reopened "${entry.name}" as a fresh terminal in ${entry.cwd}.` },
+            { cls: "t-dim", text: "(Herdr tab.close terminates the prior PTY; history starts fresh.)" },
+            { cls: "", text: "$ " },
+          ];
+          if (entry.pinIdx >= 0) state.pinned.splice(Math.min(entry.pinIdx, state.pinned.length), 0, created.id);
+        }
+        showToast({ title: `Reopened ${entry.name}`, body: "Started fresh terminal in the same space.", tone: "idle" });
+        renderAll();
+      }
+
+      function setHostOnline(machineId, online) {
+        const m = getMachine(machineId);
+        if (!m || m.local) return;
+        m.online = online;
+        if (online) {
+          state.collapsed.delete(`host:${m.id}`);
+          showToast({ title: `${m.name} connected`, body: "Spaces and terminals restored via hc.", tone: "done" });
+        } else {
+          state.collapsed.add(`host:${m.id}`);
+          showToast({ title: `${m.name} disconnected`, body: "Moved to Disconnected hosts drawer.", tone: "idle" });
+        }
+        renderAll();
+      }
+
+      function moveTabInSpace(tabId, targetTabId, after = false) {
+        const sp = spaceOfTab(tabId);
+        const targetSp = spaceOfTab(targetTabId);
+        if (!sp || !targetSp || sp.id !== targetSp.id || tabId === targetTabId) return;
+        sp.tabs = sp.tabs.filter((id) => id !== tabId);
+        let at = sp.tabs.indexOf(targetTabId);
+        if (at < 0) at = sp.tabs.length;
+        else if (after) at += 1;
+        sp.tabs.splice(at, 0, tabId);
+        renderAll();
+      }
+
+      function movePinnedTab(tabId, targetTabId, after = false) {
+        if (tabId === targetTabId) return;
+        state.pinned = state.pinned.filter((id) => id !== tabId);
+        let at = state.pinned.indexOf(targetTabId);
+        if (at < 0) at = state.pinned.length;
+        else if (after) at += 1;
+        state.pinned.splice(at, 0, tabId);
+        renderAll();
+      }
+
+      function moveSpaceInHost(spaceId, targetSpaceId, after = false) {
+        const sp = getSpace(spaceId);
+        const target = getSpace(targetSpaceId);
+        if (!sp || !target || sp.machine !== target.machine || spaceId === targetSpaceId) return;
+        state.spaces = state.spaces.filter((s) => s.id !== spaceId);
+        let at = state.spaces.indexOf(target);
+        if (at < 0) at = state.spaces.length;
+        else if (after) at += 1;
+        state.spaces.splice(at, 0, sp);
+        renderAll();
+      }
+
+      function cycleAttention(dir) {
+        const list = attentionTabs();
+        if (!list.length) return;
+        const curIdx = list.findIndex((t) => t.id === state.activeTabId);
+        const nextIdx = curIdx < 0 ? (dir > 0 ? 0 : list.length - 1) : (curIdx + dir + list.length) % list.length;
+        selectTab(list[nextIdx].id);
+      }
+
+      function toggleCollapseAll() {
+        const spaceKeys = state.spaces.map((s) => `space:${s.id}`);
+        const allCollapsed = spaceKeys.every((k) => state.collapsed.has(k));
+        for (const k of spaceKeys) {
+          if (allCollapsed) state.collapsed.delete(k);
+          else state.collapsed.add(k);
+        }
+        renderAll();
+      }
+
+      /* =====================================================================
+         Dialogs (Rename & Confirm)
+         ===================================================================== */
+      function openRename(kind, id) {
+        closeAllPopovers();
+        renameCtx = { kind, id };
+        const subject = kind === "tab" ? getTab(id) : getSpace(id);
+        if (!subject) return;
+        renameTitle.textContent = kind === "tab" ? "Rename tab" : "Rename space";
+        renameInput.value = subject.name;
+        renameDialog.showModal();
+        renameInput.select();
+      }
+
+      renameDialog.addEventListener("close", () => {
+        if (renameDialog.returnValue === "save" && renameCtx) {
+          const val = renameInput.value.trim().replace(/\s+/g, " ");
+          const subject = renameCtx.kind === "tab" ? getTab(renameCtx.id) : getSpace(renameCtx.id);
+          if (val && subject) {
+            subject.name = val;
+            renderAll();
+          }
+        }
+        renameCtx = null;
+      });
+
+      function openConfirm(title, detail, onConfirm) {
+        closeAllPopovers();
+        confirmTitle.textContent = title;
+        confirmDetail.textContent = detail;
+        confirmAction = onConfirm;
+        confirmDialog.showModal();
+        $("#confirm-ok").focus();
+      }
+
+      confirmDialog.addEventListener("close", () => {
+        const fn = confirmAction;
+        confirmAction = null;
+        if (confirmDialog.returnValue === "confirm" && fn) fn();
+      });
+
+      /* =====================================================================
+         Rendering: Sidebar Rows
+         ===================================================================== */
+      function buildTabRow(tab, { groupKey, showContext = false, draggable = true }) {
+        const sp = getSpace(tab.space);
+        const mach = machineOfSpace(sp);
+        const isCurrent = state.activeTabId === tab.id;
+        const isPinned = state.pinned.includes(tab.id);
+        const st = tabStatus(tab);
+        const multi = tab.panes.length > 1;
+        const detailed = state.activity;
+        const ctxText = showContext ? `${sp.name}${mach && !mach.local ? " · " + mach.name : ""}` : "";
+        const ageText = formatAge(tab.updatedAt);
+
+        const li = document.createElement("li");
+        li.className = [
+          "tab-row",
+          isCurrent ? "is-current" : "",
+          st === "idle" ? "is-idle" : "",
+          mach && !mach.online ? "is-offline" : "",
+          multi ? "is-multipane" : "",
+          detailed ? "is-detailed" : "",
+        ].filter(Boolean).join(" ");
+        li.dataset.tabId = tab.id;
+        li.dataset.groupKey = groupKey;
+        if (draggable) li.draggable = true;
+
+        const hoverBtns = `
+          <span class="row-hover-actions">
+            <button type="button" class="row-act-btn" data-act="pin" data-tip="${isPinned ? "Unpin" : "Pin to top"}" aria-label="${isPinned ? "Unpin" : "Pin to top"}">${isPinned ? UI_ICONS.pinOff : UI_ICONS.pin}</button>
+            <button type="button" class="row-act-btn" data-act="close" data-tip="Close tab" aria-label="Close tab">${UI_ICONS.x}</button>
+          </span>
+        `;
+
+        if (multi) {
+          li.innerHTML = tab.panes.map((pane, idx) => {
+            const focusedPane = isCurrent && state.activePaneId === pane.id;
+            const titleText = idx === 0 ? tab.name : pane.name;
+            const subLine = detailed
+              ? `<div class="row-sub"><span class="row-sub-msg">${escapeHtml(pane.summary)}</span><span class="tab-age">${ageText}</span></div>`
+              : "";
+            return `
+              <div class="pane-subrow${focusedPane ? " is-focused-pane" : ""}" data-pane-id="${pane.id}">
+                <span class="prog-ico">${PROG_ICONS[pane.program] || PROG_ICONS.shell}</span>
+                <div class="row-main">
+                  <div class="row-line1">
+                    <span class="tab-title">${highlightMatch(titleText, state.query)}</span>
+                    ${idx === 0 && ctxText ? `<span class="tab-ctx">· ${escapeHtml(ctxText)}</span>` : ""}
+                    <span class="row-right">
+                      ${idx === 0 ? hoverBtns : ""}
+                      ${!detailed && idx === 0 ? `<span class="tab-age">${ageText}</span>` : ""}
+                      ${statusMarkHtml(pane.status, detailed && groupKey.startsWith("status:"))}
+                    </span>
+                  </div>
+                  ${subLine}
+                </div>
+              </div>
+            `;
+          }).join("");
+        } else {
+          const lead = tabLeadPane(tab);
+          const compactMark = detailed && groupKey.startsWith("status:");
+          const subLine = detailed
+            ? `<div class="row-sub"><span class="row-sub-msg">${escapeHtml(lead.summary)}</span><span class="tab-age">${ageText}</span></div>`
+            : "";
+          li.innerHTML = `
+            <span class="prog-ico">${PROG_ICONS[lead.program] || PROG_ICONS.shell}</span>
+            <div class="row-main">
+              <div class="row-line1">
+                <span class="tab-title">${highlightMatch(tab.name, state.query)}</span>
+                ${ctxText ? `<span class="tab-ctx">· ${escapeHtml(ctxText)}</span>` : ""}
+                <span class="row-right">
+                  ${hoverBtns}
+                  ${!detailed ? `<span class="tab-age">${ageText}</span>` : ""}
+                  ${statusMarkHtml(st, compactMark)}
+                </span>
+              </div>
+              ${subLine}
+            </div>
+          `;
+        }
+
+        // Click to select tab (or specific pane sub-row)
+        li.addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-act]");
+          if (btn) {
+            e.stopPropagation();
+            if (btn.dataset.act === "pin") togglePin(tab.id);
+            else if (btn.dataset.act === "close") requestCloseTab(tab.id);
+            return;
+          }
+          const sub = e.target.closest(".pane-subrow");
+          selectTab(tab.id, sub ? sub.dataset.paneId : null);
+        });
+
+        // Right-click native context menu
+        li.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          openTabContextMenu(tab.id, groupKey, e.clientX, e.clientY);
+        });
+
+        // Drag-and-drop (within Pinned, or within own Space ONLY — honest 1:1 Herdr tab.move)
+        if (draggable) {
+          li.addEventListener("dragstart", (e) => {
+            dragState = { kind: groupKey === "pinned" ? "pinned" : "tab", id: tab.id, spaceId: tab.space };
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", tab.id);
+            requestAnimationFrame(() => li.classList.add("is-dragging"));
+          });
+          li.addEventListener("dragend", clearDrag);
+          li.addEventListener("dragover", (e) => {
+            if (!dragState) return;
+            const validPinned = dragState.kind === "pinned" && groupKey === "pinned" && dragState.id !== tab.id;
+            const validTab = dragState.kind === "tab" && groupKey === `space:${tab.space}` && dragState.spaceId === tab.space && dragState.id !== tab.id;
+            if (!validPinned && !validTab) return;
+            e.preventDefault();
+            clearDropIndicators();
+            const rect = li.getBoundingClientRect();
+            const after = e.clientY > rect.top + rect.height / 2;
+            li.classList.add(after ? "drop-after" : "drop-before");
+          });
+          li.addEventListener("drop", (e) => {
+            if (!dragState) return;
+            const rect = li.getBoundingClientRect();
+            const after = e.clientY > rect.top + rect.height / 2;
+            if (dragState.kind === "pinned" && groupKey === "pinned") {
+              e.preventDefault();
+              movePinnedTab(dragState.id, tab.id, after);
+            } else if (dragState.kind === "tab" && dragState.spaceId === tab.space && groupKey === `space:${tab.space}`) {
+              e.preventDefault();
+              state.sortBy = "manual";
+              moveTabInSpace(dragState.id, tab.id, after);
+            }
+            clearDrag();
+          });
+        }
+
+        return li;
+      }
+
+      function clearDropIndicators() {
+        document.querySelectorAll(".drop-before, .drop-after").forEach((el) => el.classList.remove("drop-before", "drop-after"));
+      }
+
+      function clearDrag() {
+        dragState = null;
+        clearDropIndicators();
+        document.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
+      }
+
+      /* =====================================================================
+         Rendering: Sidebar (Expanded + Folded Rail)
+         ===================================================================== */
+      function renderSidebar() {
+        sidebarEl.classList.toggle("is-rail", state.rail);
+        sidebarEl.style.setProperty("--sb-w", `${state.sidebarWidth}px`);
+
+        // Top toolbar badges
+        const attn = attentionTabs();
+        inboxCountEl.textContent = String(attn.length);
+        inboxCountEl.hidden = attn.length === 0;
+        activityDot.hidden = attn.length === 0;
+        activityBtn.setAttribute("aria-pressed", String(state.activity));
+
+        const nonDefaultView = state.groupBy !== "host" || state.sortBy !== "manual"
+          || state.hostsFilter.size < state.machines.length
+          || state.statusFilter.size < STATUS_ORDER.length;
+        viewDot.hidden = !nonDefaultView;
+
+        searchClearEl.hidden = state.query === "";
+        searchHintEl.hidden = state.query !== "";
+
+        // Active filter summary banner
+        const filterParts = [];
+        if (state.hostsFilter.size < state.machines.length) filterParts.push(`${state.hostsFilter.size}/${state.machines.length} hosts`);
+        if (state.statusFilter.size < STATUS_ORDER.length) filterParts.push(`${state.statusFilter.size} statuses`);
+        if (filterParts.length && !state.rail) {
+          filterBannerTextEl.textContent = `Filtered: ${filterParts.join(" · ")}`;
+          filterBannerEl.hidden = false;
+        } else {
+          filterBannerEl.hidden = true;
+        }
+
+        // Folded 76px native Herdr rail mode
+        if (state.rail) {
+          renderRail();
+          return;
+        }
+
+        const searching = state.query !== "";
+        const pinnedIds = state.pinned.filter((id) => state.tabs[id] && matchesTab(state.tabs[id]));
+        const pinnedSet = new Set(pinnedIds);
+
+        sbListEl.innerHTML = "";
+        let totalRendered = 0;
+
+        // 1. Pinned section — ALWAYS at top (both normal and Activity view!)
+        if (pinnedIds.length > 0) {
+          const collapsed = !searching && state.collapsed.has("sec:pinned");
+          const head = document.createElement("div");
+          head.className = "sec-head";
+          head.innerHTML = `
+            <span class="sec-head-left">
+              <span class="sec-head-title">Pinned</span>
+              <span class="sec-count">${pinnedIds.length}</span>
+            </span>
+            <span class="sec-chev">${collapsed ? UI_ICONS.chevRight : UI_ICONS.chevDown}</span>
+          `;
+          head.addEventListener("click", () => {
+            if (searching) return;
+            collapsed ? state.collapsed.delete("sec:pinned") : state.collapsed.add("sec:pinned");
+            renderSidebar();
+          });
+          head.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            openPinnedContextMenu(e.clientX, e.clientY);
+          });
+          sbListEl.appendChild(head);
+
+          if (!collapsed) {
+            const ul = document.createElement("ul");
+            ul.className = "flat-tabs";
+            for (const id of pinnedIds) {
+              ul.appendChild(buildTabRow(state.tabs[id], { groupKey: "pinned", showContext: true, draggable: true }));
+              totalRendered++;
+            }
+            sbListEl.appendChild(ul);
+          }
+        }
+
+        // 2. Main unpinned tabs — Activity view OR Group by (Host / Space / Status)
+        const unpinnedTabs = Object.values(state.tabs).filter((t) => !pinnedSet.has(t.id) && matchesTab(t));
+
+        if (state.activity || state.groupBy === "status") {
+          for (const st of STATUS_ORDER) {
+            const items = sortTabs(unpinnedTabs.filter((t) => tabStatus(t) === st));
+            if (!items.length) continue;
+            const key = `status:${st}`;
+            const collapsed = !searching && state.collapsed.has(key);
+            const head = document.createElement("div");
+            head.className = `sec-head tone-${st}`;
+            head.innerHTML = `
+              <span class="sec-head-left">
+                <span class="sec-head-title">${STATUS_META[st].label}</span>
+                <span class="sec-count">${items.length}</span>
+              </span>
+              <span class="sec-chev">${collapsed ? UI_ICONS.chevRight : UI_ICONS.chevDown}</span>
+            `;
+            head.addEventListener("click", () => {
+              if (searching) return;
+              collapsed ? state.collapsed.delete(key) : state.collapsed.add(key);
+              renderSidebar();
+            });
+            sbListEl.appendChild(head);
+
+            if (!collapsed) {
+              const ul = document.createElement("ul");
+              ul.className = "flat-tabs";
+              for (const t of items) {
+                ul.appendChild(buildTabRow(t, { groupKey: key, showContext: true, draggable: false }));
+                totalRendered++;
+              }
+              sbListEl.appendChild(ul);
+            }
+          }
+        } else if (state.groupBy === "space") {
+          for (const sp of state.spaces) {
+            const mach = machineOfSpace(sp);
+            if (!mach || !state.hostsFilter.has(mach.id)) continue;
+            if (!mach.online && !searching) continue;
+            const rendered = renderSpaceBlock(sp, pinnedSet, searching, !mach.local);
+            totalRendered += rendered;
+          }
+        } else {
+          // Group by Host (default) -> Herdr Machines -> 1:1 Herdr Spaces -> Tabs
+          for (const mach of state.machines) {
+            if (!state.hostsFilter.has(mach.id)) continue;
+            if (!mach.online && !searching) continue; // Offline hosts live in Disconnected hosts drawer unless searched
+
+            const hostSpaces = state.spaces.filter((s) => s.machine === mach.id);
+            const hostMatchCount = hostSpaces.reduce((n, sp) => n + sp.tabs.filter((id) => !pinnedSet.has(id) && matchesTab(state.tabs[id])).length, 0);
+            if (searching && hostMatchCount === 0) continue;
+
+            const hostKey = `host:${mach.id}`;
+            const hostCollapsed = !searching && state.collapsed.has(hostKey);
+            const hostEl = document.createElement("div");
+            hostEl.className = "host-head";
+            hostEl.innerHTML = `
+              <span class="host-ico">${mach.local ? UI_ICONS.monitor : UI_ICONS.server}</span>
+              <span class="host-name">${escapeHtml(mach.name)}</span>
+              ${!mach.online ? `<span class="host-state">${escapeHtml(mach.reason || "offline")}</span>` : ""}
+              ${mach.online ? `<button type="button" class="host-add" data-tip="New space on ${escapeHtml(mach.name)}" aria-label="New space on ${escapeHtml(mach.name)}">${UI_ICONS.plus}</button>` : ""}
+              <span class="host-dot${mach.online ? "" : " is-offline"}"></span>
+              <span class="sec-chev">${hostCollapsed ? UI_ICONS.chevRight : UI_ICONS.chevDown}</span>
+            `;
+            hostEl.addEventListener("click", (e) => {
+              if (e.target.closest(".host-add")) {
+                e.stopPropagation();
+                createSpace(mach.id);
+                return;
+              }
+              if (searching) return;
+              hostCollapsed ? state.collapsed.delete(hostKey) : state.collapsed.add(hostKey);
+              renderSidebar();
+            });
+            hostEl.addEventListener("contextmenu", (e) => {
+              e.preventDefault();
+              openHostContextMenu(mach.id, e.clientX, e.clientY);
+            });
+            sbListEl.appendChild(hostEl);
+
+            if (!hostCollapsed) {
+              for (const sp of hostSpaces) {
+                totalRendered += renderSpaceBlock(sp, pinnedSet, searching, false);
+              }
+            }
+          }
+        }
+
+        if (totalRendered === 0) {
+          const empty = document.createElement("div");
+          empty.className = "no-results";
+          empty.textContent = searching
+            ? `No tabs match “${searchInputEl.value.trim()}”.`
+            : "No matching spaces or tabs.";
+          sbListEl.appendChild(empty);
+        }
+
+        // 3. Sticky "Open tab (outside filter)" row if active tab is hidden
+        const activeTab = getTab(state.activeTabId);
+        const activeHidden = activeTab && !matchesTab(activeTab);
+        outsideWrapEl.hidden = !activeHidden;
+        outsideListEl.innerHTML = "";
+        if (activeHidden) {
+          outsideListEl.appendChild(buildTabRow(activeTab, { groupKey: "outside", showContext: true, draggable: false }));
+        }
+
+        // 4. Disconnected Hosts Drawer
+        const offlineMachines = state.machines.filter((m) => !m.online && state.hostsFilter.has(m.id));
+        if (offlineMachines.length > 0 && !searching) {
+          discDrawerEl.hidden = false;
+          discDrawerEl.innerHTML = `
+            <button type="button" class="disc-toggle" id="disc-toggle" aria-expanded="${state.discOpen}">
+              <span>Disconnected hosts (${offlineMachines.length})</span>
+              <span class="sec-chev">${state.discOpen ? UI_ICONS.chevDown : UI_ICONS.chevRight}</span>
+            </button>
+            <div class="disc-list" ${state.discOpen ? "" : "hidden"}>
+              ${offlineMachines.map((m) => `
+                <div class="disc-row">
+                  ${UI_ICONS.server}
+                  <span class="disc-row-name">${escapeHtml(m.name)} · ${escapeHtml(m.reason || "offline")}</span>
+                  <button type="button" class="disc-reconnect" data-reconnect="${m.id}">Reconnect</button>
+                </div>
+              `).join("")}
+            </div>
+          `;
+          $("#disc-toggle", discDrawerEl).addEventListener("click", () => {
+            state.discOpen = !state.discOpen;
+            renderSidebar();
+          });
+          discDrawerEl.querySelectorAll("[data-reconnect]").forEach((btn) => {
+            btn.addEventListener("click", () => setHostOnline(btn.dataset.reconnect, true));
+          });
+        } else {
+          discDrawerEl.hidden = true;
+        }
+
+        // 5. Native Herdr Footer (Machine Switcher + Settings)
+        const activeSpace = spaceOfTab(state.activeTabId);
+        const activeMach = machineOfSpace(activeSpace) || state.machines[0];
+        sbFooterEl.innerHTML = `
+          <button type="button" class="sb-machine-btn" id="footer-machines" data-tip="Switch machine">
+            ${activeMach.local ? UI_ICONS.monitor : UI_ICONS.server}
+            <span class="sb-machine-label">${escapeHtml(activeMach.name)}</span>
+            <span class="chev">${UI_ICONS.chevDown}</span>
+          </button>
+          <button type="button" class="h-icon-btn" id="footer-settings" aria-label="Settings" data-tip="Settings (⌘,)">
+            ${UI_ICONS.settings}
+          </button>
+        `;
+        $("#footer-machines", sbFooterEl).addEventListener("click", (e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          openMachinesMenu(rect.left, rect.top - 8);
+        });
+        $("#footer-settings", sbFooterEl).addEventListener("click", () => {
+          showToast({ title: "Herdr Settings", body: "Opens native Settings → Look & Machines.", tone: "idle" });
+        });
+      }
+
+      function renderSpaceBlock(sp, pinnedSet, searching, showHostTag) {
+        const mach = machineOfSpace(sp);
+        const rawTabs = sp.tabs.map((id) => state.tabs[id]).filter(Boolean);
+        const visibleTabs = sortTabs(rawTabs.filter((t) => !pinnedSet.has(t.id) && matchesTab(t)));
+        if (searching && visibleTabs.length === 0) return 0;
+
+        const key = `space:${sp.id}`;
+        const collapsed = !searching && state.collapsed.has(key);
+        const isActiveSpace = spaceOfTab(state.activeTabId)?.id === sp.id;
+        const highestStatus = visibleTabs.reduce((best, t) => {
+          const st = tabStatus(t);
+          return STATUS_META[st].rank > STATUS_META[best].rank ? st : best;
+        }, "idle");
+
+        const wrap = document.createElement("div");
+        wrap.className = "space-block";
+        wrap.dataset.spaceId = sp.id;
+
+        const head = document.createElement("div");
+        head.className = [
+          "space-head",
+          sp.worktree ? "is-worktree" : "",
+          isActiveSpace ? "is-active-space" : "",
+          mach && !mach.online ? "is-offline" : "",
+        ].filter(Boolean).join(" ");
+        head.draggable = true;
+        head.innerHTML = `
+          ${sp.worktree ? `<span class="space-wt-ico">${UI_ICONS.branch}</span>` : spaceMarkHtml(sp)}
+          <span class="space-title">${highlightMatch(sp.name, state.query)}</span>
+          ${showHostTag && mach ? `<span class="tab-ctx">· ${escapeHtml(mach.name)}</span>` : gitTailHtml(sp)}
+          <span class="space-actions">
+            ${collapsed && (highestStatus === "blocked" || highestStatus === "failed" || highestStatus === "done")
+              ? `<span class="st-dot is-${highestStatus}"></span>` : ""}
+            ${mach && mach.online ? `<button type="button" class="space-add" data-tip="New tab in ${escapeHtml(sp.name)}" aria-label="New tab in ${escapeHtml(sp.name)}">${UI_ICONS.plus}</button>` : ""}
+            <span class="sec-chev">${collapsed ? UI_ICONS.chevRight : UI_ICONS.chevDown}</span>
+          </span>
+        `;
+
+        head.addEventListener("click", (e) => {
+          if (e.target.closest(".space-add")) {
+            e.stopPropagation();
+            createTab(sp.id);
+            return;
+          }
+          if (searching) return;
+          collapsed ? state.collapsed.delete(key) : state.collapsed.add(key);
+          renderSidebar();
+        });
+
+        head.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          openSpaceContextMenu(sp.id, e.clientX, e.clientY);
+        });
+
+        // Drag space to reorder within its own host (Herdr space.move)
+        head.addEventListener("dragstart", (e) => {
+          dragState = { kind: "space", id: sp.id, machine: sp.machine };
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", sp.id);
+          requestAnimationFrame(() => head.classList.add("is-dragging"));
+        });
+        head.addEventListener("dragend", clearDrag);
+        head.addEventListener("dragover", (e) => {
+          if (!dragState || dragState.kind !== "space" || dragState.machine !== sp.machine || dragState.id === sp.id) return;
+          e.preventDefault();
+          clearDropIndicators();
+          const rect = head.getBoundingClientRect();
+          head.classList.add(e.clientY > rect.top + rect.height / 2 ? "drop-after" : "drop-before");
+        });
+        head.addEventListener("drop", (e) => {
+          if (!dragState || dragState.kind !== "space" || dragState.machine !== sp.machine) return;
+          e.preventDefault();
+          const rect = head.getBoundingClientRect();
+          moveSpaceInHost(dragState.id, sp.id, e.clientY > rect.top + rect.height / 2);
+          clearDrag();
+        });
+
+        wrap.appendChild(head);
+
+        let renderedCount = 0;
+        if (!collapsed) {
+          if (visibleTabs.length > 0) {
+            const ul = document.createElement("ul");
+            ul.className = "space-tabs";
+            for (const t of visibleTabs) {
+              ul.appendChild(buildTabRow(t, { groupKey: `space:${sp.id}`, showContext: false, draggable: true }));
+              renderedCount++;
+            }
+            wrap.appendChild(ul);
+          } else {
+            const note = document.createElement("div");
+            note.className = "space-empty";
+            note.textContent = rawTabs.length > 0 ? "All tabs pinned" : "No tabs";
+            wrap.appendChild(note);
+          }
+        }
+        sbListEl.appendChild(wrap);
+        return renderedCount;
+      }
+
+      function renderRail() {
+        outsideWrapEl.hidden = true;
+        discDrawerEl.hidden = true;
+        sbListEl.innerHTML = "";
+
+        // Compact Space marks
+        for (const sp of state.spaces) {
+          const mach = machineOfSpace(sp);
+          if (!mach || !mach.online) continue;
+          const active = spaceOfTab(state.activeTabId)?.id === sp.id;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `rail-item${active ? " is-current" : ""}`;
+          btn.dataset.tip = `${sp.name}${mach.local ? "" : " · " + mach.name}`;
+          btn.innerHTML = spaceMarkHtml(sp);
+          btn.addEventListener("click", () => {
+            if (sp.tabs[0]) selectTab(sp.tabs[0]);
+          });
+          sbListEl.appendChild(btn);
+        }
+
+        const sep = document.createElement("div");
+        sep.className = "rail-sep";
+        sbListEl.appendChild(sep);
+
+        // Compact Pinned + attention tabs
+        const railTabs = [
+          ...state.pinned.map(getTab).filter(Boolean),
+          ...attentionTabs().filter((t) => !state.pinned.includes(t.id)),
+        ];
+        for (const tab of railTabs) {
+          const lead = tabLeadPane(tab);
+          const st = tabStatus(tab);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `rail-item${state.activeTabId === tab.id ? " is-current" : ""}`;
+          btn.dataset.tip = `${tab.name} · ${STATUS_META[st].label}`;
+          btn.innerHTML = `<span class="prog-ico">${PROG_ICONS[lead.program] || PROG_ICONS.shell}</span>${statusMarkHtml(st, true)}`;
+          btn.addEventListener("click", () => selectTab(tab.id));
+          sbListEl.appendChild(btn);
+        }
+
+        const expand = document.createElement("button");
+        expand.type = "button";
+        expand.className = "rail-expand";
+        expand.dataset.tip = "Expand sidebar (⌘\\)";
+        expand.setAttribute("aria-label", "Expand sidebar");
+        expand.textContent = "»";
+        expand.addEventListener("click", () => { state.rail = false; renderAll(); });
+        sbListEl.appendChild(expand);
+
+        sbFooterEl.innerHTML = `
+          <button type="button" class="h-icon-btn" id="rail-expand-btn" aria-label="Expand sidebar" data-tip="Expand sidebar">${UI_ICONS.sidebar}</button>
+          <button type="button" class="h-icon-btn" id="rail-settings-btn" aria-label="Settings" data-tip="Settings">${UI_ICONS.settings}</button>
+        `;
+        $("#rail-expand-btn", sbFooterEl).addEventListener("click", () => { state.rail = false; renderAll(); });
+      }
+
+      /* =====================================================================
+         Rendering: Native Herdr sheet-tabs + sheet-pane + Right Panel
+         ===================================================================== */
+      function renderWorkspace() {
+        const activeTab = getTab(state.activeTabId);
+        const activeSpace = spaceOfTab(state.activeTabId) || state.spaces[0];
+        const tabsInSpace = activeSpace ? activeSpace.tabs.map(getTab).filter(Boolean) : [];
+
+        // 1. sheet-tabs bar (tabs of the active Herdr Space + curved feet + Files/Changes)
+        sheetTabsEl.innerHTML = `
+          <div class="tab-strip" id="tab-strip"></div>
+          <button type="button" class="tabs-new-btn" id="tabs-new-btn" aria-label="New tab" data-tip="New tab in ${escapeHtml(activeSpace?.name || "space")}">${UI_ICONS.plus}</button>
+          <div class="tabs-spacer"></div>
+          <div class="tabs-panels">
+            <button type="button" class="panel-btn" data-panel="files" aria-pressed="${state.activePanel === "files"}">${UI_ICONS.file}<span>Files</span></button>
+            <button type="button" class="panel-btn" data-panel="changes" aria-pressed="${state.activePanel === "changes"}">${UI_ICONS.changes}<span>Changes</span></button>
+          </div>
+        `;
+
+        const strip = $("#tab-strip", sheetTabsEl);
+        for (const tab of tabsInSpace) {
+          const isAct = tab.id === state.activeTabId;
+          const lead = tabLeadPane(tab);
+          const st = tabStatus(tab);
+          const slot = document.createElement("div");
+          slot.className = `htab-slot${isAct ? " is-active" : ""}`;
+          slot.draggable = true;
+          slot.innerHTML = `
+            ${isAct ? UI_ICONS.footLeft : ""}
+            <div class="htab" role="tab" aria-selected="${isAct}">
+              <span class="prog-ico">${PROG_ICONS[lead.program] || PROG_ICONS.shell}</span>
+              <span class="htab-name">${escapeHtml(tab.name)}</span>
+              ${tab.zoomedPane ? `<span style="color:var(--accent); display:inline-flex; width:12px; height:12px;">${UI_ICONS.unzoom}</span>` : ""}
+              ${st === "working" ? `<span class="st-slot">${UI_ICONS.spinner}</span>`
+                : (st === "blocked" || st === "failed" || st === "done") ? `<span class="st-dot is-${st}"></span>` : ""}
+              ${isAct ? `<button type="button" class="htab-close" aria-label="Close tab" data-tip="Close tab">${UI_ICONS.close16}</button>` : ""}
+            </div>
+            ${isAct ? UI_ICONS.footRight : ""}
+          `;
+          slot.addEventListener("click", (e) => {
+            if (e.target.closest(".htab-close")) {
+              e.stopPropagation();
+              requestCloseTab(tab.id);
+              return;
+            }
+            selectTab(tab.id);
+          });
+          slot.addEventListener("dblclick", () => openRename("tab", tab.id));
+          slot.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            openTabContextMenu(tab.id, `space:${tab.space}`, e.clientX, e.clientY);
+          });
+          // Horizontal tab drag-reorder synced with sidebar (Herdr tab.move)
+          slot.addEventListener("dragstart", (e) => {
+            dragState = { kind: "tab", id: tab.id, spaceId: tab.space };
+            e.dataTransfer.effectAllowed = "move";
+          });
+          slot.addEventListener("dragover", (e) => {
+            if (!dragState || dragState.kind !== "tab" || dragState.spaceId !== tab.space || dragState.id === tab.id) return;
+            e.preventDefault();
+          });
+          slot.addEventListener("drop", (e) => {
+            if (!dragState || dragState.kind !== "tab" || dragState.spaceId !== tab.space) return;
+            e.preventDefault();
+            const rect = slot.getBoundingClientRect();
+            state.sortBy = "manual";
+            moveTabInSpace(dragState.id, tab.id, e.clientX > rect.left + rect.width / 2);
+            clearDrag();
+          });
+          strip.appendChild(slot);
+        }
+
+        $("#tabs-new-btn", sheetTabsEl).addEventListener("click", () => {
+          if (activeSpace) createTab(activeSpace.id);
+        });
+        sheetTabsEl.querySelectorAll("[data-panel]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.activePanel = state.activePanel === btn.dataset.panel ? null : btn.dataset.panel;
+            renderWorkspace();
+          });
+        });
+
+        // 2. Main Terminal Pane(s)
+        panesStageEl.innerHTML = "";
+        if (!activeTab) {
+          panesStageEl.classList.remove("is-split");
+          panesStageEl.innerHTML = `<div class="term-pane" style="align-items:center; justify-content:center; color:var(--dim);">No open tab. Click + to start one.</div>`;
+        } else {
+          const shownPanes = activeTab.zoomedPane
+            ? activeTab.panes.filter((p) => p.id === activeTab.zoomedPane)
+            : activeTab.panes;
+          panesStageEl.classList.toggle("is-split", shownPanes.length > 1);
+
+          for (const pane of shownPanes) {
+            const focused = state.activePaneId === pane.id;
+            const paneEl = document.createElement("section");
+            paneEl.className = `term-pane${focused ? " is-focused" : ""}`;
+            paneEl.innerHTML = `
+              <div class="pane-head">
+                <span class="prog-ico">${PROG_ICONS[pane.program] || PROG_ICONS.shell}</span>
+                <span class="pane-name">${escapeHtml(pane.name)}</span>
+                ${activeTab.zoomedPane === pane.id ? `
+                  <button type="button" class="pane-zoom-pill" data-pane-act="zoom">
+                    ${UI_ICONS.unzoom}<span>Zoomed · ${activeTab.panes.length} panes</span>
+                  </button>` : ""}
+                <span class="pane-cwd">${escapeHtml(pane.branch ? `${pane.cwd} · ${pane.branch}` : pane.cwd)}</span>
+                ${pane.status === "working" ? `<span class="st-slot">${UI_ICONS.spinner}</span>`
+                  : pane.status === "blocked" ? `<span class="st-pill is-blocked">Needs you</span>`
+                  : pane.status === "failed" ? `<span class="st-pill is-failed">Failed</span>`
+                  : pane.status === "done" ? `<span class="st-dot is-done"></span>` : ""}
+                <span class="pane-controls">
+                  <button type="button" class="pane-ctl-btn" data-pane-act="split" data-tip="Split right" aria-label="Split right">${UI_ICONS.splitRight}</button>
+                  <button type="button" class="pane-ctl-btn" data-pane-act="zoom" data-tip="${activeTab.zoomedPane ? "Unzoom pane" : "Zoom pane"}" aria-label="Toggle zoom">${activeTab.zoomedPane ? UI_ICONS.unzoom : UI_ICONS.zoom}</button>
+                  <button type="button" class="pane-ctl-btn" data-pane-act="close" data-tip="Close pane" aria-label="Close pane">${UI_ICONS.close16}</button>
+                </span>
+              </div>
+              <div class="term-body">
+                ${pane.lines.map((ln) => `<div class="t-line ${ln.cls || ""}">${escapeHtml(ln.text)}</div>`).join("")}
+                ${pane.status === "blocked" && pane.prompt ? `
+                  <div class="t-prompt-box">
+                    <div class="t-prompt-head"><span class="st-pill is-blocked">Needs you</span><span>${escapeHtml(pane.prompt.title)}</span></div>
+                    <div style="color:var(--muted);">${escapeHtml(pane.prompt.body)}</div>
+                    <div class="t-prompt-actions">
+                      ${pane.prompt.choices.map((ch, idx) => `<button type="button" class="t-choice${idx === 0 ? " is-primary" : ""}" data-choice="${escapeHtml(ch)}">${escapeHtml(ch)}</button>`).join("")}
+                    </div>
+                  </div>
+                ` : ""}
+                <div class="term-statusline">
+                  <span>${escapeHtml(activeSpace.name)} · ${escapeHtml(machineOfSpace(activeSpace)?.name || "This computer")} · ${escapeHtml(pane.branch || "main")}</span>
+                  <span>status: ${escapeHtml(STATUS_META[pane.status].label)}</span>
+                </div>
+              </div>
+              <form class="term-input-row">
+                <span class="t-dim">❯</span>
+                <input type="text" placeholder="Type a command or reply in ${escapeHtml(pane.name)}…" aria-label="Send input to terminal">
+              </form>
+            `;
+
+            paneEl.addEventListener("mousedown", () => {
+              if (state.activePaneId !== pane.id) {
+                state.activePaneId = pane.id;
+                renderAll();
+              }
+            });
+
+            paneEl.querySelectorAll("[data-pane-act]").forEach((btn) => {
+              btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const act = btn.dataset.paneAct;
+                if (act === "split") {
+                  const newPane = {
+                    id: `pane-${Date.now()}`, program: "shell", name: "zsh",
+                    cwd: pane.cwd, branch: pane.branch, status: "idle",
+                    summary: `Split shell · ${pane.cwd}`,
+                    lines: [{ cls: "t-dim", text: `Split pane in ${pane.cwd}` }, { cls: "", text: "$ " }],
+                  };
+                  activeTab.panes.push(newPane);
+                  activeTab.zoomedPane = null;
+                  state.activePaneId = newPane.id;
+                  renderAll();
+                } else if (act === "zoom") {
+                  if (activeTab.panes.length < 2) return;
+                  activeTab.zoomedPane = activeTab.zoomedPane === pane.id ? null : pane.id;
+                  renderAll();
+                } else if (act === "close") {
+                  if (activeTab.panes.length <= 1) requestCloseTab(activeTab.id);
+                  else {
+                    activeTab.panes = activeTab.panes.filter((p) => p.id !== pane.id);
+                    if (activeTab.zoomedPane === pane.id) activeTab.zoomedPane = null;
+                    state.activePaneId = activeTab.panes[0]?.id ?? null;
+                    renderAll();
+                  }
+                }
+              });
+            });
+
+            paneEl.querySelectorAll("[data-choice]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const choice = btn.dataset.choice;
+                pane.lines.push({ cls: "t-accent", text: `❯ ${choice}` });
+                pane.lines.push({ cls: "t-amber", text: "⠋ Resuming agent turn..." });
+                pane.status = "working";
+                pane.summary = `Running after "${choice}"`;
+                delete pane.prompt;
+                activeTab.updatedAt = Date.now();
+                renderAll();
+                setTimeout(() => {
+                  if (!state.tabs[activeTab.id]) return;
+                  pane.status = "done";
+                  pane.summary = `Finished: ${choice}`;
+                  pane.lines.push({ cls: "t-green", text: `✓ Completed (${choice}).` });
+                  activeTab.updatedAt = Date.now();
+                  showToast({ title: `${activeTab.name} finished`, body: pane.summary, tone: "done", tabId: activeTab.id });
+                  renderAll();
+                }, 1400);
+              });
+            });
+
+            $("form.term-input-row", paneEl).addEventListener("submit", (e) => {
+              e.preventDefault();
+              const inp = $("input", e.currentTarget);
+              const text = inp.value.trim();
+              if (!text) return;
+              inp.value = "";
+              pane.lines.push({ cls: "t-accent", text: `❯ ${text}` });
+              if (pane.status === "blocked") {
+                pane.status = "working";
+                pane.summary = `Responding to: ${text}`;
+                delete pane.prompt;
+              } else {
+                pane.lines.push({ cls: "t-dim", text: `[simulated] sent to ${pane.name}` });
+              }
+              activeTab.updatedAt = Date.now();
+              renderAll();
+            });
+
+            panesStageEl.appendChild(paneEl);
+          }
+        }
+
+        // 3. Optional Herdr Right Panel (Files / Changes)
+        if (state.activePanel && activeSpace) {
+          sidePanelEl.hidden = false;
+          if (state.activePanel === "files") {
+            sidePanelEl.innerHTML = `
+              <div class="side-panel-head"><span>Files · ${escapeHtml(activeSpace.name)}</span><button type="button" class="h-icon-btn" id="close-side-panel" aria-label="Close panel">${UI_ICONS.x}</button></div>
+              <div class="side-panel-body">
+                ${activeSpace.files.map((f) => `<div class="panel-row"><span>${escapeHtml(f)}</span></div>`).join("")}
+              </div>
+            `;
+          } else {
+            sidePanelEl.innerHTML = `
+              <div class="side-panel-head"><span>Changes · ${escapeHtml(activeSpace.branch || "main")}</span><button type="button" class="h-icon-btn" id="close-side-panel" aria-label="Close panel">${UI_ICONS.x}</button></div>
+              <div class="side-panel-body">
+                ${activeSpace.changes.length
+                  ? activeSpace.changes.map((c) => `<div class="panel-row"><span>${escapeHtml(c.file)}</span><span><span class="diff-add">+${c.add}</span> <span class="diff-del">-${c.del}</span></span></div>`).join("")
+                  : `<div style="padding:14px 8px; color:var(--dim);">Working tree clean.</div>`}
+              </div>
+            `;
+          }
+          $("#close-side-panel", sidePanelEl).addEventListener("click", () => {
+            state.activePanel = null;
+            renderWorkspace();
+          });
+        } else {
+          sidePanelEl.hidden = true;
+        }
+      }
+
+      /* =====================================================================
+         Native Herdr Popovers & Context Menus
+         ===================================================================== */
+      function positionPopover(el, x, y, preferAbove = false) {
+        el.hidden = false;
+        const rect = el.getBoundingClientRect();
+        let left = Math.min(Math.max(8, x), window.innerWidth - rect.width - 8);
+        let top = preferAbove ? y - rect.height : y;
+        if (top + rect.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - rect.height - 8);
+        if (top < 8) top = 8;
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+      }
+
+      function closeAllPopovers() {
+        viewPop.hidden = true;
+        subPop.hidden = true;
+        inboxPop.hidden = true;
+        ctxMenu.hidden = true;
+        openMenuKind = null;
+        openSubKind = null;
+        viewBtn.setAttribute("aria-expanded", "false");
+        inboxBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function openViewMenu() {
+        const wasOpen = openMenuKind === "view";
+        closeAllPopovers();
+        if (wasOpen) return;
+        openMenuKind = "view";
+        viewBtn.setAttribute("aria-expanded", "true");
+        renderViewMenu();
+        const r = viewBtn.getBoundingClientRect();
+        positionPopover(viewPop, r.left, r.bottom + 6);
+      }
+
+      function renderViewMenu() {
+        const hostLabel = state.hostsFilter.size === state.machines.length ? "All" : `${state.hostsFilter.size}/${state.machines.length}`;
+        const statusLabel = state.statusFilter.size === STATUS_ORDER.length ? "All" : `${state.statusFilter.size}/${STATUS_ORDER.length}`;
+        viewPop.innerHTML = `
+          <div class="h-pop-title">View &amp; filter</div>
+          <button type="button" class="h-menu-item${openSubKind === "group" ? " is-active" : ""}" data-sub="group">
+            <span class="mi-ico">${UI_ICONS.layers}</span>
+            <span class="mi-label">Group by</span>
+            <span class="mi-val">${GROUP_MODES[state.groupBy]}</span>
+            <span class="mi-right">${UI_ICONS.chevRight}</span>
+          </button>
+          <button type="button" class="h-menu-item${openSubKind === "sort" ? " is-active" : ""}" data-sub="sort">
+            <span class="mi-ico">${UI_ICONS.clock}</span>
+            <span class="mi-label">Sort by</span>
+            <span class="mi-val">${SORTS[state.sortBy]}</span>
+            <span class="mi-right">${UI_ICONS.chevRight}</span>
+          </button>
+          <div class="h-menu-sep"></div>
+          <button type="button" class="h-menu-item${openSubKind === "hosts" ? " is-active" : ""}" data-sub="hosts">
+            <span class="mi-ico">${UI_ICONS.server}</span>
+            <span class="mi-label">Hosts</span>
+            <span class="mi-val">${hostLabel}</span>
+            <span class="mi-right">${UI_ICONS.chevRight}</span>
+          </button>
+          <button type="button" class="h-menu-item${openSubKind === "status" ? " is-active" : ""}" data-sub="status">
+            <span class="mi-ico">${UI_ICONS.circleCheck}</span>
+            <span class="mi-label">Status</span>
+            <span class="mi-val">${statusLabel}</span>
+            <span class="mi-right">${UI_ICONS.chevRight}</span>
+          </button>
+        `;
+
+        viewPop.querySelectorAll("[data-sub]").forEach((btn) => {
+          const openIt = () => {
+            openSubKind = btn.dataset.sub;
+            viewPop.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("is-active", b === btn));
+            renderSubPopover(openSubKind, btn.getBoundingClientRect());
+          };
+          btn.addEventListener("mouseenter", openIt);
+          btn.addEventListener("click", openIt);
+        });
+      }
+
+      function renderSubPopover(kind, anchorRect, standalone = false) {
+        if (kind === "group") {
+          subPop.innerHTML = Object.entries(GROUP_MODES).map(([id, label]) => `
+            <button type="button" class="h-menu-item" data-pick-group="${id}">
+              <span class="mi-label">${label}</span>
+              ${state.groupBy === id ? `<span class="mi-right" style="color:var(--foreground);">${UI_ICONS.check}</span>` : ""}
+            </button>
+          `).join("");
+          subPop.querySelectorAll("[data-pick-group]").forEach((b) => {
+            b.addEventListener("click", () => {
+              state.groupBy = b.dataset.pickGroup;
+              state.activity = false;
+              renderAll();
+              renderViewMenu();
+              renderSubPopover("group", anchorRect);
+            });
+          });
+        } else if (kind === "sort") {
+          subPop.innerHTML = Object.entries(SORTS).map(([id, label]) => `
+            <button type="button" class="h-menu-item" data-pick-sort="${id}">
+              <span class="mi-label">${label}</span>
+              ${state.sortBy === id ? `<span class="mi-right" style="color:var(--foreground);">${UI_ICONS.check}</span>` : ""}
+            </button>
+          `).join("");
+          subPop.querySelectorAll("[data-pick-sort]").forEach((b) => {
+            b.addEventListener("click", () => {
+              state.sortBy = b.dataset.pickSort;
+              renderAll();
+              renderViewMenu();
+              renderSubPopover("sort", anchorRect);
+            });
+          });
+        } else if (kind === "hosts") {
+          subPop.innerHTML = `
+            <button type="button" class="h-menu-item" data-host-preset="all"><span class="mi-label">All hosts</span></button>
+            <button type="button" class="h-menu-item" data-host-preset="online"><span class="mi-label">Online only</span></button>
+            <div class="h-menu-sep"></div>
+            ${state.machines.map((m) => {
+              const checked = state.hostsFilter.has(m.id);
+              return `
+                <button type="button" class="h-menu-item" data-toggle-host="${m.id}" style="${m.online ? "" : "opacity:0.6;"}">
+                  <span class="h-check-box${checked ? " is-checked" : ""}">${checked ? UI_ICONS.check : ""}</span>
+                  <span class="mi-label">${escapeHtml(m.name)}</span>
+                  ${!m.online ? `<span class="mi-hint">offline</span>` : ""}
+                </button>
+              `;
+            }).join("")}
+          `;
+          subPop.querySelectorAll("[data-host-preset]").forEach((b) => {
+            b.addEventListener("click", () => {
+              state.hostsFilter = new Set(state.machines.filter((m) => b.dataset.hostPreset === "all" || m.online).map((m) => m.id));
+              renderAll();
+              renderViewMenu();
+              renderSubPopover("hosts", anchorRect);
+            });
+          });
+          subPop.querySelectorAll("[data-toggle-host]").forEach((b) => {
+            b.addEventListener("click", () => {
+              const id = b.dataset.toggleHost;
+              if (state.hostsFilter.has(id) && state.hostsFilter.size > 1) state.hostsFilter.delete(id);
+              else state.hostsFilter.add(id);
+              renderAll();
+              renderViewMenu();
+              renderSubPopover("hosts", anchorRect);
+            });
+          });
+        } else if (kind === "status") {
+          subPop.innerHTML = `
+            <button type="button" class="h-menu-item" data-st-preset="all"><span class="mi-label">All statuses</span></button>
+            <button type="button" class="h-menu-item" data-st-preset="attn"><span class="mi-label">Attention only</span></button>
+            <div class="h-menu-sep"></div>
+            ${STATUS_ORDER.map((st) => {
+              const checked = state.statusFilter.has(st);
+              return `
+                <button type="button" class="h-menu-item" data-toggle-st="${st}">
+                  <span class="h-check-box${checked ? " is-checked" : ""}">${checked ? UI_ICONS.check : ""}</span>
+                  <span class="mi-label">${STATUS_META[st].label}</span>
+                  ${statusMarkHtml(st, true)}
+                </button>
+              `;
+            }).join("")}
+          `;
+          subPop.querySelectorAll("[data-st-preset]").forEach((b) => {
+            b.addEventListener("click", () => {
+              state.statusFilter = b.dataset.stPreset === "all" ? new Set(STATUS_ORDER) : new Set(["blocked", "failed", "done"]);
+              renderAll();
+              if (!standalone) renderViewMenu();
+              renderSubPopover("status", anchorRect, standalone);
+            });
+          });
+          subPop.querySelectorAll("[data-toggle-st]").forEach((b) => {
+            b.addEventListener("click", () => {
+              const st = b.dataset.toggleSt;
+              if (state.statusFilter.has(st) && state.statusFilter.size > 1) state.statusFilter.delete(st);
+              else state.statusFilter.add(st);
+              renderAll();
+              if (!standalone) renderViewMenu();
+              renderSubPopover("status", anchorRect, standalone);
+            });
+          });
+        }
+
+        const x = standalone ? anchorRect.left : anchorRect.right + 6;
+        const y = standalone ? anchorRect.bottom + 6 : anchorRect.top - 5;
+        positionPopover(subPop, x, y);
+      }
+
+      function openInbox() {
+        const wasOpen = openMenuKind === "inbox";
+        closeAllPopovers();
+        if (wasOpen) return;
+        openMenuKind = "inbox";
+        inboxBtn.setAttribute("aria-expanded", "true");
+        renderInbox();
+        const r = inboxBtn.getBoundingClientRect();
+        positionPopover(inboxPop, r.left, r.bottom + 6);
+      }
+
+      function renderInbox() {
+        const list = attentionTabs();
+        if (!list.length) {
+          inboxPop.innerHTML = `
+            <div class="h-pop-title"><span>Needs attention</span></div>
+            <div class="inbox-empty">
+              <span style="width:24px; height:24px; color:var(--done);">${UI_ICONS.circleCheck}</span>
+              <strong>Nothing needs you</strong>
+              <span>Tabs that are blocked or failed appear here.</span>
+            </div>
+          `;
+          return;
+        }
+        inboxPop.innerHTML = `
+          <div class="h-pop-title"><span>Needs attention</span><span>${list.length}</span></div>
+          <ul class="inbox-list">
+            ${list.map((tab) => {
+              const sp = getSpace(tab.space);
+              const mach = machineOfSpace(sp);
+              const lead = tabLeadPane(tab);
+              const st = tabStatus(tab);
+              return `
+                <li class="inbox-row" data-open-tab="${tab.id}">
+                  <span class="prog-ico">${PROG_ICONS[lead.program] || PROG_ICONS.shell}</span>
+                  <div class="inbox-body">
+                    <div class="inbox-top">
+                      <span class="inbox-name">${escapeHtml(tab.name)}</span>
+                      ${statusMarkHtml(st)}
+                    </div>
+                    <div class="inbox-meta">${escapeHtml(sp.name)}${mach && !mach.local ? " · " + escapeHtml(mach.name) : ""} · ${formatAge(tab.updatedAt)}</div>
+                    <div class="inbox-msg">${escapeHtml(lead.summary)}</div>
+                  </div>
+                  ${st === "failed" ? `<button type="button" class="row-act-btn" data-dismiss="${tab.id}" data-tip="Mark seen" aria-label="Mark seen">${UI_ICONS.x}</button>` : ""}
+                </li>
+              `;
+            }).join("")}
+          </ul>
+        `;
+        inboxPop.querySelectorAll("[data-open-tab]").forEach((row) => {
+          row.addEventListener("click", (e) => {
+            const dis = e.target.closest("[data-dismiss]");
+            if (dis) {
+              e.stopPropagation();
+              markSeen(dis.dataset.dismiss);
+              renderInbox();
+              return;
+            }
+            selectTab(row.dataset.openTab);
+            closeAllPopovers();
+          });
+        });
+      }
+
+      function renderContextMenu(items, x, y, extraHtml = null, preferAbove = false) {
+        closeAllPopovers();
+        openMenuKind = "context";
+        ctxMenu.innerHTML = "";
+        for (const item of items) {
+          if (item === null) {
+            const sep = document.createElement("div");
+            sep.className = "h-menu-sep";
+            ctxMenu.appendChild(sep);
+            continue;
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `h-menu-item${item.danger ? " is-danger" : ""}`;
+          if (item.disabled) btn.setAttribute("aria-disabled", "true");
+          btn.innerHTML = `
+            ${item.icon ? `<span class="mi-ico">${item.icon}</span>` : ""}
+            <span class="mi-label">${escapeHtml(item.label)}</span>
+            ${item.hint ? `<span class="mi-hint">${escapeHtml(item.hint)}</span>` : ""}
+            ${item.checked ? `<span class="mi-right" style="color:var(--foreground);">${UI_ICONS.check}</span>` : ""}
+          `;
+          btn.addEventListener("click", () => {
+            if (!item.keepOpen) closeAllPopovers();
+            item.action();
+          });
+          ctxMenu.appendChild(btn);
+          if (item.afterEl) ctxMenu.appendChild(item.afterEl);
+        }
+        if (extraHtml) ctxMenu.insertAdjacentHTML("beforeend", extraHtml);
+        positionPopover(ctxMenu, x, y, preferAbove);
+      }
+
+      function openTabContextMenu(tabId, groupKey, x, y) {
+        const tab = getTab(tabId);
+        const sp = spaceOfTab(tabId);
+        if (!tab || !sp) return;
+        const pinned = state.pinned.includes(tabId);
+        const st = tabStatus(tab);
+        const inPinned = groupKey === "pinned";
+
+        let canUp = false, canDown = false;
+        let onUp = () => {}, onDown = () => {};
+        if (inPinned) {
+          const i = state.pinned.indexOf(tabId);
+          if (i > 0) { canUp = true; onUp = () => movePinnedTab(tabId, state.pinned[i - 1], false); }
+          if (i >= 0 && i < state.pinned.length - 1) { canDown = true; onDown = () => movePinnedTab(tabId, state.pinned[i + 1], true); }
+        } else if (state.sortBy === "manual") {
+          const i = sp.tabs.indexOf(tabId);
+          if (i > 0) { canUp = true; onUp = () => moveTabInSpace(tabId, sp.tabs[i - 1], false); }
+          if (i >= 0 && i < sp.tabs.length - 1) { canDown = true; onDown = () => moveTabInSpace(tabId, sp.tabs[i + 1], true); }
+        }
+
+        const entries = [
+          { label: "Rename…", icon: UI_ICONS.rename, hint: "F2", action: () => openRename("tab", tabId) },
+          { label: pinned ? "Unpin" : "Pin to top", icon: pinned ? UI_ICONS.pinOff : UI_ICONS.pin, action: () => togglePin(tabId) },
+        ];
+        if (st === "done" || st === "failed") {
+          entries.push({ label: "Mark seen", icon: UI_ICONS.circleCheck, hint: "⌥M", action: () => markSeen(tabId) });
+        }
+        entries.push(
+          null,
+          { label: "Move up", icon: UI_ICONS.arrowUp, disabled: !canUp, action: onUp },
+          { label: "Move down", icon: UI_ICONS.arrowDown, disabled: !canDown, action: onDown },
+          null,
+          { label: "Close other tabs in space", icon: UI_ICONS.x, disabled: sp.tabs.length <= 1, action: () => closeOtherTabs(tabId) },
+          { label: "Close tab", icon: UI_ICONS.x, danger: true, action: () => requestCloseTab(tabId) }
+        );
+        renderContextMenu(entries, x, y);
+      }
+
+      function openSpaceContextMenu(spaceId, x, y) {
+        const sp = getSpace(spaceId);
+        const mach = machineOfSpace(sp);
+        if (!sp || !mach) return;
+        const siblings = state.spaces.filter((s) => s.machine === sp.machine);
+        const i = siblings.indexOf(sp);
+
+        const swatches = document.createElement("div");
+        swatches.className = "swatch-row";
+        swatches.innerHTML = PALETTE.map(([tok, name, strong]) => `
+          <button type="button" class="swatch-btn" data-color="${tok}" data-tip="${name}" aria-label="${name}">
+            <span class="swatch-chip" style="background:${state.marks === "letter" ? strong : `var(--${tok})`}">
+              ${sp.color === tok ? UI_ICONS.check : ""}
+            </span>
+          </button>
+        `).join("");
+        swatches.querySelectorAll("[data-color]").forEach((b) => {
+          b.addEventListener("click", () => {
+            sp.color = b.dataset.color;
+            closeAllPopovers();
+            renderAll();
+          });
+        });
+
+        renderContextMenu([
+          { label: "New tab", icon: UI_ICONS.plus, disabled: !mach.online, action: () => createTab(sp.id) },
+          { label: "Rename…", icon: UI_ICONS.rename, hint: "F2", action: () => openRename("space", sp.id) },
+          { label: "Color", icon: UI_ICONS.circleCheck, keepOpen: true, afterEl: swatches, action: () => {} },
+          null,
+          { label: "Move up", icon: UI_ICONS.arrowUp, disabled: i <= 0, action: () => moveSpaceInHost(sp.id, siblings[i - 1].id, false) },
+          { label: "Move down", icon: UI_ICONS.arrowDown, disabled: i < 0 || i >= siblings.length - 1, action: () => moveSpaceInHost(sp.id, siblings[i + 1].id, true) },
+          {
+            label: "Collapse other spaces", icon: UI_ICONS.layers,
+            action: () => {
+              state.spaces.forEach((other) => {
+                if (other.id !== sp.id) state.collapsed.add(`space:${other.id}`);
+                else state.collapsed.delete(`space:${other.id}`);
+              });
+              renderSidebar();
+            },
+          },
+          null,
+          { label: "Close space", icon: UI_ICONS.x, danger: true, action: () => requestCloseSpace(sp.id) },
+        ], x, y);
+      }
+
+      function openHostContextMenu(machineId, x, y) {
+        const mach = getMachine(machineId);
+        if (!mach) return;
+        const entries = [];
+        if (mach.online) entries.push({ label: "New space", icon: UI_ICONS.plus, action: () => createSpace(mach.id) });
+        if (!mach.local) {
+          entries.push(mach.online
+            ? { label: "Disconnect", icon: UI_ICONS.x, action: () => setHostOnline(mach.id, false) }
+            : { label: "Reconnect", icon: UI_ICONS.server, action: () => setHostOnline(mach.id, true) });
+        }
+        renderContextMenu(entries, x, y);
+      }
+
+      function openPinnedContextMenu(x, y) {
+        renderContextMenu([
+          { label: "Unpin all", icon: UI_ICONS.pinOff, disabled: state.pinned.length === 0, action: () => { state.pinned = []; renderAll(); } },
+        ], x, y);
+      }
+
+      function openMachinesMenu(x, y) {
+        const activeMach = machineOfSpace(spaceOfTab(state.activeTabId))?.id || "local";
+        const entries = state.machines.map((m) => ({
+          label: m.online ? m.name : `${m.name} (${m.reason || "offline"})`,
+          icon: m.local ? UI_ICONS.monitor : UI_ICONS.server,
+          checked: m.id === activeMach,
+          action: () => {
+            if (!m.online) { setHostOnline(m.id, true); return; }
+            const sp = state.spaces.find((s) => s.machine === m.id);
+            if (sp && sp.tabs[0]) selectTab(sp.tabs[0]);
+            else createSpace(m.id);
+          },
+        }));
+        entries.push(
+          null,
+          { label: "Add machine…", icon: UI_ICONS.plus, action: () => showToast({ title: "Add machine", body: "Opens Herdr machine pairing dialog (hc machine add).", tone: "idle" }) },
+          { label: "Manage machines", icon: UI_ICONS.settings, action: () => showToast({ title: "Machines settings", body: "Opens Settings → Machines.", tone: "idle" }) }
+        );
+        renderContextMenu(entries, x, y, null, true);
+      }
+
+      /* =====================================================================
+         Toolbar, Search, Resize, Tooltip & Keyboard Events
+         ===================================================================== */
+      viewBtn.addEventListener("click", openViewMenu);
+
+      activityBtn.addEventListener("click", () => {
+        closeAllPopovers();
+        state.activity = !state.activity;
+        renderAll();
+      });
+      activityBtn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        closeAllPopovers();
+        openMenuKind = "status-direct";
+        renderSubPopover("status", activityBtn.getBoundingClientRect(), true);
+      });
+
+      inboxBtn.addEventListener("click", openInbox);
+
+      railBtn.addEventListener("click", () => {
+        closeAllPopovers();
+        state.rail = !state.rail;
+        renderAll();
+      });
+
+      searchInputEl.addEventListener("input", () => {
+        state.query = searchInputEl.value.trim().toLowerCase();
+        renderSidebar();
+      });
+
+      searchInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.query) {
+          e.stopPropagation();
+          searchInputEl.value = "";
+          state.query = "";
+          renderSidebar();
+        }
+      });
+
+      searchClearEl.addEventListener("click", () => {
+        searchInputEl.value = "";
+        state.query = "";
+        renderSidebar();
+        searchInputEl.focus();
+      });
+
+      $("#filter-banner-clear").addEventListener("click", () => {
+        state.hostsFilter = new Set(state.machines.map((m) => m.id));
+        state.statusFilter = new Set(STATUS_ORDER);
+        renderAll();
+      });
+
+      // Sidebar drag resizer
+      const resizerEl = $("#sb-resizer");
+      resizerEl.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        resizerEl.classList.add("is-dragging");
+        const startX = e.clientX;
+        const startW = state.sidebarWidth;
+        const onMove = (ev) => {
+          const next = Math.max(168, Math.min(420, startW + (ev.clientX - startX)));
+          state.sidebarWidth = next;
+          sidebarEl.style.setProperty("--sb-w", `${next}px`);
+        };
+        const onUp = () => {
+          resizerEl.classList.remove("is-dragging");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+
+      // Preview Harness Controls
+      document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.theme = btn.dataset.setTheme;
+          document.documentElement.dataset.theme = state.theme;
+          document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        });
+      });
+
+      document.querySelectorAll("[data-set-marks]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.marks = btn.dataset.setMarks;
+          document.documentElement.dataset.marks = state.marks;
+          document.querySelectorAll("[data-set-marks]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          renderSidebar();
+        });
+      });
+
+      $("#sim-event").addEventListener("click", () => {
+        const events = [
+          () => {
+            const t = getTab("tab-herdr-ui");
+            if (!t) return;
+            t.panes[0].status = "blocked";
+            t.panes[0].summary = "Approve switching sheet-side layout node to custom mod?";
+            t.panes[0].prompt = {
+              title: "Confirm layout update",
+              body: "Clone main.json to main-sidebar.json and point sidebar block to session-sidebar?",
+              choices: ["Clone & apply", "Preview diff first"],
+            };
+            t.updatedAt = Date.now();
+            showToast({ title: "Sidebar GPUI layout needs you", body: t.panes[0].summary, tone: "blocked", tabId: t.id });
+          },
+          () => {
+            const t = getTab("tab-cicd-623");
+            if (!t) return;
+            t.panes[0].status = "done";
+            t.panes[0].summary = "All 20/20 eligible Codex reviews verified cleanly";
+            t.panes[0].lines.push({ cls: "t-green", text: "✓ 20/20 post-merge reviews recorded in CICD-623." });
+            t.updatedAt = Date.now();
+            showToast({ title: "CICD-623 finished", body: t.panes[0].summary, tone: "done", tabId: t.id });
+          },
+          () => {
+            const t = getTab("tab-rupture-diag");
+            if (!t) return;
+            t.panes[0].status = "failed";
+            t.panes[0].summary = "cargo test failed: 1 snapshot mismatch in ipc_bounds";
+            t.panes[0].lines.push({ cls: "t-red", text: "FAIL ipc_bounds::test_layout_width (exit 101)" });
+            t.updatedAt = Date.now();
+            showToast({ title: "Expand diagram export failed", body: t.panes[0].summary, tone: "failed", tabId: t.id });
+          },
+        ];
+        events[state.simCounter % events.length]();
+        state.simCounter++;
+        renderAll();
+      });
+
+      $("#open-shortcuts").addEventListener("click", () => {
+        closeAllPopovers();
+        shortcutsDialog.showModal();
+      });
+
+      $("#reset-demo").addEventListener("click", () => {
+        const theme = state.theme;
+        const marks = state.marks;
+        state = buildInitialState();
+        state.theme = theme;
+        state.marks = marks;
+        searchInputEl.value = "";
+        closeAllPopovers();
+        renderAll();
+      });
+
+      // Global click-outside dismissal
+      document.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".h-popover, #btn-view, #btn-inbox, #btn-activity, #footer-machines")) return;
+        closeAllPopovers();
+      });
+
+      // Tooltips
+      let tipTimer = null;
+      document.addEventListener("mouseover", (e) => {
+        const target = e.target.closest("[data-tip]");
+        clearTimeout(tipTimer);
+        if (!target) { tooltipEl.hidden = true; return; }
+        tipTimer = setTimeout(() => {
+          if (!target.isConnected) return;
+          tooltipEl.textContent = target.dataset.tip;
+          tooltipEl.hidden = false;
+          const r = target.getBoundingClientRect();
+          const tr = tooltipEl.getBoundingClientRect();
+          const left = Math.max(6, Math.min(r.left + r.width / 2 - tr.width / 2, window.innerWidth - tr.width - 6));
+          const top = r.bottom + 6 + tr.height > window.innerHeight ? r.top - tr.height - 6 : r.bottom + 6;
+          tooltipEl.style.left = `${left}px`;
+          tooltipEl.style.top = `${top}px`;
+        }, 380);
+      });
+      document.addEventListener("mouseout", (e) => {
+        if (e.target.closest("[data-tip]")) { clearTimeout(tipTimer); tooltipEl.hidden = true; }
+      });
+
+      // Global Keyboard Shortcuts
+      document.addEventListener("keydown", (e) => {
+        if (renameDialog.open || confirmDialog.open || shortcutsDialog.open) return;
+        const inInput = document.activeElement?.tagName === "INPUT";
+
+        if (e.key === "Escape") {
+          closeAllPopovers();
+          tooltipEl.hidden = true;
+          return;
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+          e.preventDefault();
+          state.rail = !state.rail;
+          renderAll();
+          return;
+        }
+        if (!inInput && e.key === "/") {
+          e.preventDefault();
+          if (state.rail) { state.rail = false; renderAll(); }
+          searchInputEl.focus();
+          return;
+        }
+        if (!inInput && e.key === "F2" && state.activeTabId) {
+          e.preventDefault();
+          openRename("tab", state.activeTabId);
+          return;
+        }
+        if (e.altKey && !e.metaKey && !e.ctrlKey) {
+          if (e.key === "]") { e.preventDefault(); cycleAttention(1); }
+          else if (e.key === "[") { e.preventDefault(); cycleAttention(-1); }
+          else if (e.code === "KeyM" && !e.shiftKey && state.activeTabId) { e.preventDefault(); markSeen(state.activeTabId); }
+          else if (e.code === "KeyV" && e.shiftKey) { e.preventDefault(); openViewMenu(); }
+          else if (e.code === "KeyC" && e.shiftKey) { e.preventDefault(); toggleCollapseAll(); }
+          else if (e.code === "KeyT" && e.shiftKey) { e.preventDefault(); reopenClosedTab(); }
+        }
+      });
+
+      function renderAll() {
+        renderSidebar();
+        renderWorkspace();
+      }
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

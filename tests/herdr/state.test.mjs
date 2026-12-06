@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  DEFAULT_STATE,
+  STATUS_ORDER,
+  normalizeState,
+  toggleHostFilter,
+  setHostPreset,
+  toggleStatusFilter,
+  setStatusPreset,
+  setGroupingMode,
+  toggleActivityMode,
+  togglePinInState,
+  reorderPinnedIds,
+  markTabSeenInState,
+  isTabMarkedSeen,
+  toggleCollapseKey,
+  toggleCollapseAllSpaces,
+  collapseOtherSpaces,
+  pushClosedTab,
+  popClosedTab,
+} from "../../herdr/mods/session-sidebar/lib/state.js";
+
+test("setGroupingMode and toggleActivityMode unify Group by: Status with Activity Eye", () => {
+  let s = normalizeState(null);
+  assert.equal(s.groupBy, "host");
+  assert.equal(s.activity, false);
+
+  // Choosing Group by: Space updates non-activity grouping and keeps activity off
+  s = setGroupingMode(s, "space");
+  assert.equal(s.groupBy, "space");
+  assert.equal(s.activity, false);
+
+  // Choosing Group by: Status enables Activity view while remembering groupBy ("space")
+  s = setGroupingMode(s, "status");
+  assert.equal(s.groupBy, "space");
+  assert.equal(s.activity, true);
+
+  // Clicking the Activity Eye turns Activity off and returns directly to remembered "space" view
+  s = toggleActivityMode(s);
+  assert.equal(s.activity, false);
+  assert.equal(s.groupBy, "space");
+
+  // Legacy persisted state with groupBy: "status" migrates cleanly to activity: true + groupBy: "host"
+  const migrated = normalizeState({ groupBy: "status", activity: false });
+  assert.equal(migrated.groupBy, "host");
+  assert.equal(migrated.activity, true);
+});
+
+test("normalizeState fills defaults and drops malformed values", () => {
+  const s = normalizeState({
+    groupBy: "bogus",
+    sortBy: "name",
+    activity: 1,
+    hostsFilter: ["local", 42],
+    statusFilter: ["blocked", "bogus"],
+    pinnedTabIds: ["t1", "t1", "", "t2"],
+    collapsed: ["space:s1", "space:s1"],
+  });
+
+  assert.equal(s.groupBy, DEFAULT_STATE.groupBy);
+  assert.equal(s.sortBy, "name");
+  assert.equal(s.activity, true);
+  assert.deepEqual(s.hostsFilter, ["local"]);
+  assert.deepEqual(s.statusFilter, ["blocked"]);
+  assert.deepEqual(s.pinnedTabIds, ["t1", "t2"]);
+  assert.deepEqual(s.collapsed, ["space:s1"]);
+});
+
+test("host and status filters enforce at-least-one selected invariant", () => {
+  const allHosts = ["local", "hetzner-devbox", "mbp"];
+  let s = normalizeState(null);
+
+  // null hostsFilter means all hosts active; toggling one off produces explicit subset
+  s = toggleHostFilter(s, "mbp", allHosts);
+  assert.deepEqual(s.hostsFilter, ["local", "hetzner-devbox"]);
+
+  // Toggle down to one host
+  s = toggleHostFilter(s, "hetzner-devbox", allHosts);
+  assert.deepEqual(s.hostsFilter, ["local"]);
+
+  // Trying to uncheck the last remaining host keeps it checked
+  s = toggleHostFilter(s, "local", allHosts);
+  assert.deepEqual(s.hostsFilter, ["local"]);
+
+  // Preset "online" filters to online machine keys; "all" resets to null
+  s = setHostPreset(s, "online", [
+    { key: "local", online: true },
+    { key: "hetzner-devbox", online: true },
+    { key: "gpu-box-02", online: false },
+  ]);
+  assert.deepEqual(s.hostsFilter, ["local", "hetzner-devbox"]);
+  s = setHostPreset(s, "all", []);
+  assert.equal(s.hostsFilter, null);
+
+  // Status filter
+  s = setStatusPreset(s, "attention");
+  assert.deepEqual(s.statusFilter, ["blocked", "failed", "done"]);
+  s = toggleStatusFilter(s, "done");
+  s = toggleStatusFilter(s, "failed");
+  assert.deepEqual(s.statusFilter, ["blocked"]);
+  // Cannot deselect last status
+  s = toggleStatusFilter(s, "blocked");
+  assert.deepEqual(s.statusFilter, ["blocked"]);
+  // Resetting to all returns null
+  s = setStatusPreset(s, "all");
+  assert.equal(s.statusFilter, null);
+  assert.equal(STATUS_ORDER.length, 5);
+});
+
+test("pinning, unpinning, and manual pinned reordering preserve order", () => {
+  let s = normalizeState(null);
+  s = togglePinInState(s, "t1");
+  assert.deepEqual(s.pinnedTabIds, ["t1"]);
+  s = togglePinInState(s, "t2");
+  assert.deepEqual(s.pinnedTabIds, ["t2", "t1"]);
+  s = togglePinInState(s, "t3");
+  assert.deepEqual(s.pinnedTabIds, ["t3", "t2", "t1"]);
+
+  // Reorder t1 before t3 -> ["t1", "t3", "t2"]
+  s = reorderPinnedIds(s, ["t3", "t2", "t1"], "t1", "t3", false);
+  assert.deepEqual(s.pinnedTabIds, ["t1", "t3", "t2"]);
+
+  // Reorder t1 after t2 -> ["t3", "t2", "t1"]
+  s = reorderPinnedIds(s, s.pinnedTabIds, "t1", "t2", true);
+  assert.deepEqual(s.pinnedTabIds, ["t3", "t2", "t1"]);
+
+  // Unpin t2
+  s = togglePinInState(s, "t2");
+  assert.deepEqual(s.pinnedTabIds, ["t3", "t1"]);
+
+  // Unpin an agent tab that was pinned externally (passed via effectivePinnedIds)
+  s = togglePinInState(s, "t-remote", ["t3", "t1", "t-remote"]);
+  assert.deepEqual(s.pinnedTabIds, ["t3", "t1"]);
+});
+
+test("markTabSeenInState suppresses done/failed until a newer timestamp arrives", () => {
+  let s = normalizeState(null);
+  assert.equal(isTabMarkedSeen(s, "t1", "done", 1000), false);
+
+  s = markTabSeenInState(s, "t1", "done", 1000);
+  assert.equal(isTabMarkedSeen(s, "t1", "done", 1000), true);
+  // Newer transition invalidates seen marker
+  assert.equal(isTabMarkedSeen(s, "t1", "done", 1500), false);
+  // Different status invalidates seen marker
+  assert.equal(isTabMarkedSeen(s, "t1", "failed", 1000), false);
+  // Blocked is never suppressed by mark-seen
+  assert.equal(isTabMarkedSeen(s, "t1", "blocked", 1000), false);
+});
+
+test("collapse helpers and closed-tab stack behave predictably", () => {
+  let s = normalizeState(null);
+  s = toggleCollapseKey(s, "space:s1");
+  assert.deepEqual(s.collapsed, ["space:s1"]);
+
+  s = toggleCollapseAllSpaces(s, ["s1", "s2", "s3"]);
+  assert.deepEqual(s.collapsed.sort(), ["space:s1", "space:s2", "space:s3"]);
+
+  // When all are collapsed, toggling expands all
+  s = toggleCollapseAllSpaces(s, ["s1", "s2", "s3"]);
+  assert.deepEqual(s.collapsed, []);
+
+  // Collapse others keeps target open
+  s = collapseOtherSpaces(s, "s2", ["s1", "s2", "s3"]);
+  assert.deepEqual(s.collapsed.sort(), ["space:s1", "space:s3"]);
+
+  // Closed-tab stack LIFO capped cleanly
+  s = pushClosedTab(s, { spaceId: "s1", name: "CICD-623", folder: "/tmp/a" });
+  s = pushClosedTab(s, { spaceId: "s2", name: "DEV-1435", folder: "/tmp/b" });
+  const popped1 = popClosedTab(s);
+  assert.equal(popped1.entry.name, "DEV-1435");
+  const popped2 = popClosedTab(popped1.state);
+  assert.equal(popped2.entry.name, "CICD-623");
+  const popped3 = popClosedTab(popped2.state);
+  assert.equal(popped3.entry, null);
+});

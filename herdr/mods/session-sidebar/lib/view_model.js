@@ -1,0 +1,266 @@
+// Pure sidebar view-model projection: Pinned, Host/Space/Status/Activity sections,
+// filters, search match segments, attention queue, agent order, and 1:1 Space reorder helpers.
+
+import { STATUS_META, STATUS_ORDER } from "./state.js";
+
+export function splitHighlightSegments(text, query) {
+  const str = String(text ?? "");
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return [{ text: str, match: false }];
+  const idx = str.toLowerCase().indexOf(q);
+  if (idx < 0) return [{ text: str, match: false }];
+  const out = [];
+  if (idx > 0) out.push({ text: str.slice(0, idx), match: false });
+  out.push({ text: str.slice(idx, idx + q.length), match: true });
+  if (idx + q.length < str.length) out.push({ text: str.slice(idx + q.length), match: false });
+  return out;
+}
+
+export function resolveEffectivePinnedIds(snapshot, state) {
+  const seen = new Set();
+  const ordered = [];
+  const unpinnedSet = new Set(state.unpinnedAgents ?? []);
+
+  // 1. User's explicit manual pinned order first
+  for (const id of state.pinnedTabIds ?? []) {
+    if (!snapshot.tabsById.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(id);
+  }
+
+  // 2. Tabs pinned from another Herdr client via `terminal.pin` / `herdr.pinned`
+  for (const tab of snapshot.tabsById.values()) {
+    if (seen.has(tab.id) || !tab.agentPinned) continue;
+    const suppressed = tab.agentAddresses.length > 0 && tab.agentAddresses.every((a) => unpinnedSet.has(a));
+    if (suppressed) continue;
+    seen.add(tab.id);
+    ordered.push(tab.id);
+  }
+
+  return ordered;
+}
+
+function sortTabList(tabs, sortBy) {
+  if (sortBy === "manual") return tabs;
+  if (sortBy === "name") {
+    return [...tabs].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+  }
+  // Recent state age: newest first, unknown timestamps last
+  return [...tabs].sort((a, b) => {
+    const au = typeof a.updatedAt === "number" ? a.updatedAt : -Infinity;
+    const bu = typeof b.updatedAt === "number" ? b.updatedAt : -Infinity;
+    if (au !== bu) return bu - au;
+    if (a.seq !== b.seq) return b.seq - a.seq;
+    return a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
+  });
+}
+
+function tabMatches(tab, hostSet, statusSet, query) {
+  if (!hostSet.has(tab.hostKey)) return false;
+  if (!statusSet.has(tab.status)) return false;
+  if (!query) return true;
+  const hay = [
+    tab.title,
+    tab.name,
+    tab.spaceName,
+    tab.hostName,
+    tab.branch ?? "",
+    tab.summary ?? "",
+    ...tab.panes.flatMap((p) => [p.title, p.name ?? "", p.program?.name ?? "", p.summary ?? ""]),
+  ].join(" ").toLowerCase();
+  return hay.includes(query);
+}
+
+export function buildViewModel(snapshot, state, rawQuery = "") {
+  const query = String(rawQuery ?? "").trim().toLowerCase();
+  const searching = query.length > 0;
+  const allHostKeys = snapshot.hosts.map((h) => h.key);
+  const hostSet = new Set(state.hostsFilter ?? allHostKeys);
+  const statusSet = new Set(state.statusFilter ?? STATUS_ORDER);
+
+  const nonDefaultFilters = Boolean(
+    (state.hostsFilter && state.hostsFilter.length < allHostKeys.length)
+    || (state.statusFilter && state.statusFilter.length < STATUS_ORDER.length)
+  );
+  const nonDefaultView = nonDefaultFilters || state.groupBy !== "host" || state.sortBy !== "manual";
+
+  // Effective pinned order across all hosts/spaces
+  const effectivePinnedIds = resolveEffectivePinnedIds(snapshot, state);
+  const allPinnedSet = new Set(effectivePinnedIds);
+  const pinnedTabs = effectivePinnedIds
+    .map((id) => snapshot.tabsById.get(id))
+    .filter((tab) => tab && tabMatches(tab, hostSet, statusSet, query));
+
+  // Unpinned matching tabs (settled tabs stay hidden unless active, blocked/failed, or searching)
+  const unpinnedMatching = [];
+  for (const tab of snapshot.tabsById.values()) {
+    if (allPinnedSet.has(tab.id)) continue;
+    if (tab.settled && !tab.active && tab.status !== "blocked" && tab.status !== "failed" && !searching) continue;
+    if (!tabMatches(tab, hostSet, statusSet, query)) continue;
+    unpinnedMatching.push(tab);
+  }
+
+  // Attention queue (always computed globally across live tabs so Inbox badge stays accurate)
+  const attentionTabs = [...snapshot.tabsById.values()]
+    .filter((t) => !t.offline && (t.status === "blocked" || t.status === "failed"))
+    .sort((a, b) => (
+      (STATUS_META[b.status]?.rank ?? 0) - (STATUS_META[a.status]?.rank ?? 0)
+      || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+      || b.seq - a.seq
+    ));
+
+  const disconnectedHosts = snapshot.hosts.filter((h) => !h.online && hostSet.has(h.key));
+
+  const mode = state.activity ? "activity" : state.groupBy;
+  const statusSections = [];
+  const spaceSections = [];
+  const hostSections = [];
+
+  if (mode === "activity" || mode === "status") {
+    const sortKind = mode === "activity" && state.sortBy === "manual" ? "updated" : state.sortBy;
+    for (const st of STATUS_ORDER) {
+      const items = sortTabList(unpinnedMatching.filter((t) => t.status === st), sortKind);
+      if (!items.length) continue;
+      statusSections.push({
+        key: `status:${st}`,
+        status: st,
+        label: STATUS_META[st].label,
+        tabs: items,
+      });
+    }
+  } else if (mode === "space") {
+    for (const sp of snapshot.spaces) {
+      const host = snapshot.hostsByKey.get(sp.hostKey);
+      if (!host || !hostSet.has(host.key)) continue;
+      if (!host.online && !searching) continue;
+      const rawTabs = sp.tabIds.map((id) => snapshot.tabsById.get(id)).filter(Boolean);
+      const visibleTabs = sortTabList(
+        rawTabs.filter((t) => !allPinnedSet.has(t.id) && tabMatches(t, hostSet, statusSet, query) && (!t.settled || t.active || searching)),
+        state.sortBy
+      );
+      if (searching && !visibleTabs.length) continue;
+      spaceSections.push({
+        space: sp,
+        host,
+        tabs: visibleTabs,
+        allPinned: rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
+      });
+    }
+  } else {
+    // Group by Host -> 1:1 Herdr Spaces -> Tabs
+    for (const host of snapshot.hosts) {
+      if (!hostSet.has(host.key)) continue;
+      if (!host.online && !searching) continue;
+      const hostSpaces = [];
+      let hostTabMatches = 0;
+      for (const sp of snapshot.spaces) {
+        if (sp.hostKey !== host.key) continue;
+        const rawTabs = sp.tabIds.map((id) => snapshot.tabsById.get(id)).filter(Boolean);
+        const visibleTabs = sortTabList(
+          rawTabs.filter((t) => !allPinnedSet.has(t.id) && tabMatches(t, hostSet, statusSet, query) && (!t.settled || t.active || searching)),
+          state.sortBy
+        );
+        if (searching && !visibleTabs.length) continue;
+        hostTabMatches += visibleTabs.length;
+        hostSpaces.push({
+          space: sp,
+          host,
+          tabs: visibleTabs,
+          allPinned: rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
+        });
+      }
+      if (searching && hostTabMatches === 0) continue;
+      hostSections.push({ host, spaces: hostSpaces });
+    }
+  }
+
+  // Check if active tab is hidden by active filters/search -> sticky "Open tab (outside filter)"
+  const activeTab = snapshot.activeTabId ? snapshot.tabsById.get(snapshot.activeTabId) : null;
+  const activeIsVisible = activeTab
+    ? tabMatches(activeTab, hostSet, statusSet, query) && (activeTab.offline ? searching : true)
+    : true;
+  const outsideFilterTab = activeTab && !activeIsVisible ? activeTab : null;
+
+  // Build agent navigation order for Herdr's setAgentOrder() matching visual sidebar order
+  const agentNavOrder = [];
+  const pushedAddr = new Set();
+  const collectAgents = (tab) => {
+    for (const addr of tab.agentAddresses ?? []) {
+      if (!pushedAddr.has(addr)) {
+        pushedAddr.add(addr);
+        agentNavOrder.push(addr);
+      }
+    }
+  };
+  pinnedTabs.forEach(collectAgents);
+  if (mode === "activity" || mode === "status") {
+    statusSections.forEach((sec) => sec.tabs.forEach(collectAgents));
+  } else if (mode === "space") {
+    spaceSections.forEach((sec) => sec.tabs.forEach(collectAgents));
+  } else {
+    hostSections.forEach((h) => h.spaces.forEach((sec) => sec.tabs.forEach(collectAgents)));
+  }
+
+  const totalVisibleTabs = pinnedTabs.length
+    + statusSections.reduce((n, s) => n + s.tabs.length, 0)
+    + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
+    + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
+
+  return {
+    mode,
+    detailed: Boolean(state.activity),
+    query,
+    searching,
+    nonDefaultFilters,
+    nonDefaultView,
+    effectivePinnedIds,
+    pinnedTabs,
+    statusSections,
+    spaceSections,
+    hostSections,
+    disconnectedHosts,
+    outsideFilterTab,
+    attentionTabs,
+    agentNavOrder,
+    totalVisibleTabs,
+  };
+}
+
+export function nextAttentionTab(attentionTabs, activeTabId, dir = 1) {
+  if (!attentionTabs || !attentionTabs.length) return null;
+  const idx = attentionTabs.findIndex((t) => t.id === activeTabId);
+  if (idx < 0) return dir >= 0 ? attentionTabs[0] : attentionTabs[attentionTabs.length - 1];
+  const nextIdx = (idx + (dir >= 0 ? 1 : -1) + attentionTabs.length) % attentionTabs.length;
+  return attentionTabs[nextIdx];
+}
+
+// Strict 1:1 Herdr Space rule: tab.move only reorders within its own space.
+// Returns 1-based target index for `run("tab.move", { id: sourceTabId, index })`, or null if invalid.
+export function computeTabMoveIndex(snapshot, sourceTabId, targetTabId, after = false) {
+  if (!sourceTabId || !targetTabId || sourceTabId === targetTabId) return null;
+  const src = snapshot.tabsById.get(sourceTabId);
+  const dst = snapshot.tabsById.get(targetTabId);
+  if (!src || !dst || src.spaceId !== dst.spaceId) return null;
+  const sp = snapshot.spacesById.get(src.spaceId);
+  if (!sp) return null;
+  const remaining = sp.tabIds.filter((id) => id !== sourceTabId);
+  let pos = remaining.indexOf(targetTabId);
+  if (pos < 0) return null;
+  if (after) pos += 1;
+  return pos + 1;
+}
+
+// Strict same-host Space rule: space.move reorders a space within its own host.
+// Returns 1-based global index in `rawSpaces` for `run("space.move", { id, index })`, or null if invalid.
+export function computeSpaceMoveIndex(rawSpaces, sourceSpaceId, targetSpaceId, after = false) {
+  if (!sourceSpaceId || !targetSpaceId || sourceSpaceId === targetSpaceId) return null;
+  const src = rawSpaces.find((s) => s.id === sourceSpaceId);
+  const dst = rawSpaces.find((s) => s.id === targetSpaceId);
+  if (!src || !dst) return null;
+  if ((src.machine ?? null) !== (dst.machine ?? null)) return null;
+  const remaining = rawSpaces.filter((s) => s.id !== sourceSpaceId);
+  let pos = remaining.findIndex((s) => s.id === targetSpaceId);
+  if (pos < 0) return null;
+  if (after) pos += 1;
+  return pos + 1;
+}

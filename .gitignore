@@ -4,3 +4,5 @@ tern/tern.d.luau
 /tmp/
 *.log
 *.sock
+gpui-kit.d.ts
+herdr.d.ts

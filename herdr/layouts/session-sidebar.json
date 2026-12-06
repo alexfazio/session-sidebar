@@ -1,0 +1,279 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Session Sidebar",
+  "preview": "layouts/session-sidebar.svg",
+  "window_blur": true,
+  "ui_font": ".AppleSystemUIFont",
+  "font": ".AppleSystemUIFontMonospaced",
+  "font_size": 13,
+  "font_weight": 400,
+  "terminal_line_height": 1.15,
+  "terminal_padding": [10, 14],
+  "terminal_opacity": 0.86,
+  "colors": {
+    "canvas": "#00000000"
+  },
+  "options": {
+    "window_style": {
+      "kind": "choice",
+      "label": "Window surface",
+      "description": "Frosted macOS glass or opaque theme surfaces.",
+      "default": "glass",
+      "choices": [
+        { "value": "glass", "label": "Frosted dark" },
+        { "value": "glass_light", "label": "Frosted light" },
+        { "value": "solid", "label": "Follow theme" }
+      ],
+      "set": {
+        "glass": {
+          "root": { "background": "#0f141bb2", "terminal_opacity": 0.86 },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0d1117d6",
+                "border": { "width": 1, "color": "#ffffff16" },
+                "focus": { "width": 1, "color": "#ffffff32" }
+              }
+            }
+          },
+          "panel": {
+            "background": "#0d1117d6",
+            "border": { "width": 1, "color": "#ffffff16" }
+          }
+        },
+        "glass_light": {
+          "root": { "background": "#f2f4f7b8", "terminal_opacity": 0.90 },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#ffffffdc",
+                "border": { "width": 1, "color": "#00000014" },
+                "focus": { "width": 1, "color": "#0000002c" }
+              }
+            }
+          },
+          "panel": {
+            "background": "#ffffffdc",
+            "border": { "width": 1, "color": "#00000014" }
+          }
+        },
+        "solid": {
+          "root": { "background": "chrome", "terminal_opacity": 1 },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "background",
+                "border": { "width": 1, "color": "border" },
+                "focus": { "width": 1, "color": "accent" }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "border": { "width": 1, "color": "border" }
+          }
+        }
+      }
+    },
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space and corner rounding between split panes.",
+      "default": "8",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "4", "label": "4" },
+        { "value": "8", "label": "8" },
+        { "value": "12", "label": "12" }
+      ],
+      "set": {
+        "off": {
+          "sheet": { "gap": 1 },
+          "main": { "content": { "pane": { "gap": 1, "radius": 0 } } },
+          "panel": { "radius": 0 }
+        },
+        "4": {
+          "sheet": { "gap": 4 },
+          "main": { "content": { "pane": { "gap": 4, "radius": 10 } } },
+          "panel": { "radius": 10 }
+        },
+        "8": {
+          "sheet": { "gap": 8 },
+          "main": { "content": { "pane": { "gap": 8, "radius": 12 } } },
+          "panel": { "radius": 12 }
+        },
+        "12": {
+          "sheet": { "gap": 12 },
+          "main": { "content": { "pane": { "gap": 12, "radius": 12 } } },
+          "panel": { "radius": 12 }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        { "value": "rail", "label": "Fold to rail" },
+        { "value": "hide", "label": "Hide" }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "color",
+      "choices": [
+        { "value": "color", "label": "Color" },
+        { "value": "letter", "label": "Letter" }
+      ]
+    }
+  },
+  "titlebar": "none",
+  "traffic_lights": [14, 16],
+  "background": "#0f141bb2",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": { "px": 284 },
+      "min": 44,
+      "max": 480,
+      "resizable": false,
+      "children": [
+        {
+          "id": "sidebar-top",
+          "type": "block",
+          "size": { "px": 46 },
+          "window_drag": true,
+          "content": {
+            "mod": "session-sidebar",
+            "props": { "part": "top" }
+          }
+        },
+        {
+          "id": "sidebar-body",
+          "type": "block",
+          "size": { "weight": 1 },
+          "min": 120,
+          "content": {
+            "mod": "session-sidebar",
+            "props": { "part": "body" }
+          }
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "size": { "px": 36 },
+          "content": {
+            "mod": "session-sidebar",
+            "props": { "part": "foot" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "resizable": false,
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": { "px": 46 },
+          "window_drag": true,
+          "content": { "mod": "sheet-tabs" }
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "resizable": false,
+          "children": [
+            {
+              "id": "sheet-left-margin",
+              "type": "row",
+              "size": { "px": 8 },
+              "hidden": true,
+              "children": []
+            },
+            {
+              "id": "sheet",
+              "type": "row",
+              "background": "#00000000",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "background": "#00000000",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 8,
+                      "radius": 12,
+                      "background": "#0d1117d6",
+                      "border": { "width": 1, "color": "#ffffff16" },
+                      "focus": { "width": 1, "color": "#ffffff32" },
+                      "focus_lone": false,
+                      "veil": 0.18,
+                      "lone": true,
+                      "header": {
+                        "content": { "mod": "sheet-pane" },
+                        "program_background": false,
+                        "height": 34
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "hidden": true,
+                  "size": { "px": 368 },
+                  "min": 280,
+                  "max": 900,
+                  "background": "#0d1117d6",
+                  "radius": 12,
+                  "border": { "width": 1, "color": "#ffffff16" },
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "active": "files",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": { "mod": "files", "props": { "bare": true } }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": { "mod": "changes", "props": { "bare": true } }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sheet-right-margin",
+              "type": "row",
+              "size": { "px": 8 },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "work-bottom",
+          "type": "row",
+          "size": { "px": 8 },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

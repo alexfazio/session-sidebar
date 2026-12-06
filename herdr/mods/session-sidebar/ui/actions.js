@@ -1,0 +1,375 @@
+// Shared state persistence, live snapshot assembly, and Herdr action dispatchers.
+
+import {
+  agents,
+  checking,
+  focused,
+  hc,
+  home,
+  machines,
+  notify,
+  openOverlay,
+  panes,
+  run,
+  setShared,
+  shared,
+  spaces,
+  terminals,
+} from "herdr";
+import {
+  DEFAULT_COLOR,
+  PALETTE,
+  buildSnapshot,
+} from "../lib/model.js";
+import {
+  SHARED_CACHE_KEY,
+  SHARED_QUERY_KEY,
+  SHARED_STATE_KEY,
+  SPACE_COLORS_KEY,
+  STATUS_META,
+  markTabSeenInState,
+  normalizeState,
+  popClosedTab,
+  pushClosedTab,
+  togglePinInState,
+} from "../lib/state.js";
+
+export function readState() {
+  return normalizeState(shared(SHARED_STATE_KEY));
+}
+
+export function writeState(next) {
+  if (checking()) return next;
+  const norm = normalizeState(next);
+  setShared(SHARED_STATE_KEY, norm);
+  return norm;
+}
+
+export function updateState(fn) {
+  return writeState(fn(readState()));
+}
+
+export function readQuery() {
+  const q = shared(SHARED_QUERY_KEY);
+  return typeof q === "string" ? q : "";
+}
+
+export function writeQuery(query) {
+  if (checking()) return;
+  setShared(SHARED_QUERY_KEY, typeof query === "string" ? query : "");
+}
+
+export function readHostCache() {
+  const raw = shared(SHARED_CACHE_KEY);
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+}
+
+export function writeHostCache(cache) {
+  if (checking()) return;
+  setShared(SHARED_CACHE_KEY, cache);
+}
+
+export function ensureSpaceColors(rawSpaces, liveMachines, knownCoreMachines, machinesLoaded) {
+  const colors = { ...(shared(SPACE_COLORS_KEY) ?? {}) };
+  let changed = false;
+
+  if (
+    rawSpaces.length &&
+    machinesLoaded &&
+    liveMachines.length &&
+    liveMachines.every((m) => m.layout === "ready") &&
+    knownCoreMachines.every((m) => m.state === "connected" && liveMachines.some((slot) => slot.name === m.name))
+  ) {
+    const ids = new Set(rawSpaces.map((s) => s.id));
+    for (const id of Object.keys(colors)) {
+      if (!ids.has(id)) {
+        delete colors[id];
+        changed = true;
+      }
+    }
+  }
+
+  const counts = new Map(PALETTE.map(([token]) => [token, 0]));
+  for (const color of Object.values(colors)) {
+    if (counts.has(color)) counts.set(color, counts.get(color) + 1);
+  }
+
+  for (const s of rawSpaces) {
+    if (colors[s.id] || s.name === "~") continue;
+    let color = DEFAULT_COLOR;
+    for (const [token, count] of counts) {
+      if (count < counts.get(color)) color = token;
+    }
+    colors[s.id] = color;
+    counts.set(color, counts.get(color) + 1);
+    changed = true;
+  }
+
+  if (changed && !checking()) setShared(SPACE_COLORS_KEY, colors);
+  return colors;
+}
+
+export function collectSnapshot({ gitByKey = {}, coreMachines = [], spaceColors = null } = {}) {
+  const state = readState();
+  const rawSpaces = spaces();
+  const rawMachines = machines();
+  const colors = spaceColors ?? (shared(SPACE_COLORS_KEY) ?? {});
+  return buildSnapshot({
+    spaces: rawSpaces,
+    panes: panes(),
+    agents: agents(),
+    terminals: terminals(),
+    machines: rawMachines,
+    coreMachines,
+    focused: focused(),
+    gitByKey,
+    spaceColors: colors,
+    state,
+    hostCache: readHostCache(),
+    homeDir: home() ?? "",
+    now: Date.now(),
+  });
+}
+
+export function selectTab(tab, paneId = null) {
+  if (!tab || tab.offline) return;
+  if (paneId) {
+    run("pane.focus", { pane: paneId });
+    return;
+  }
+  run("tab.select", { id: tab.id });
+}
+
+export function toggleTabPin(tab, effectivePinnedIds) {
+  if (!tab || tab.offline) return;
+  const wasPinned = effectivePinnedIds.includes(tab.id);
+  const nextPinned = !wasPinned;
+  const addrs = tab.agentAddresses ?? [];
+
+  updateState((s) => {
+    const updated = togglePinInState(s, tab.id, effectivePinnedIds);
+    const unpinned = new Set(updated.unpinnedAgents);
+    for (const addr of addrs) {
+      if (nextPinned) unpinned.delete(addr);
+      else unpinned.add(addr);
+    }
+    return { ...updated, unpinnedAgents: [...unpinned] };
+  });
+
+  if (!checking()) {
+    for (const addr of addrs) {
+      run("terminal.pin", { terminal: addr, pinned: nextPinned });
+    }
+  }
+}
+
+export function unpinAllTabs(snapshot) {
+  const allAgentAddrs = [];
+  for (const tab of snapshot.tabsById.values()) {
+    if (tab.agentPinned) allAgentAddrs.push(...tab.agentAddresses);
+  }
+  updateState((s) => ({
+    ...s,
+    pinnedTabIds: [],
+    unpinnedAgents: [...new Set([...s.unpinnedAgents, ...allAgentAddrs])],
+  }));
+  if (!checking()) {
+    for (const addr of allAgentAddrs) {
+      run("terminal.pin", { terminal: addr, pinned: false });
+    }
+  }
+}
+
+export function markTabSeen(tab) {
+  if (!tab) return;
+  if (tab.rawStatus !== "done" && tab.rawStatus !== "failed") return;
+  updateState((s) => markTabSeenInState(s, tab.id, tab.rawStatus, tab.updatedAt ?? Date.now()));
+}
+
+export function recordClosedTab(tab) {
+  if (!tab || tab.offline) return;
+  updateState((s) => pushClosedTab(s, {
+    spaceId: tab.spaceId,
+    name: tab.named ? tab.name : "",
+    folder: tab.folder,
+    machine: tab.machine,
+    argv: null,
+  }));
+}
+
+export function closeTabNow(tab) {
+  if (!tab || tab.offline) return;
+  recordClosedTab(tab);
+  updateState((s) => ({
+    ...s,
+    pinnedTabIds: s.pinnedTabIds.filter((id) => id !== tab.id),
+  }));
+  run("tab.close", { id: tab.id, confirmed: true });
+}
+
+export function closeTabWithConfirm(tab) {
+  if (!tab || tab.offline) return;
+  const st = tab.status;
+  if (st === "working" || st === "blocked" || st === "failed") {
+    openOverlay({
+      mod: "session-sidebar",
+      kind: "dialog",
+      modal: true,
+      width: 400,
+      height: 184,
+      props: {
+        overlayView: "confirm",
+        title: `Close "${tab.title}"?`,
+        detail: `This tab is currently ${STATUS_META[st].label.toLowerCase()}. Closing ends its terminals; reopen starts a fresh shell in the same space.`,
+        action: "close_tabs",
+        tabIds: [tab.id],
+      },
+    });
+    return;
+  }
+  closeTabNow(tab);
+}
+
+export function closeOtherTabsWithConfirm(space, keepTabId, snapshot) {
+  if (!space || space.offline) return;
+  const others = space.tabIds
+    .filter((id) => id !== keepTabId)
+    .map((id) => snapshot.tabsById.get(id))
+    .filter(Boolean);
+  if (!others.length) return;
+  const busy = others.filter((t) => t.status === "working" || t.status === "blocked" || t.status === "failed");
+  if (busy.length > 0) {
+    openOverlay({
+      mod: "session-sidebar",
+      kind: "dialog",
+      modal: true,
+      width: 400,
+      height: 184,
+      props: {
+        overlayView: "confirm",
+        title: `Close ${others.length} other ${others.length === 1 ? "tab" : "tabs"}?`,
+        detail: `${busy.length} of them ${busy.length === 1 ? "is" : "are"} running or waiting for attention.`,
+        action: "close_tabs",
+        tabIds: others.map((t) => t.id),
+      },
+    });
+    return;
+  }
+  for (const t of others) closeTabNow(t);
+}
+
+export function reopenLastClosedTab(snapshot) {
+  const { state: next, entry } = popClosedTab(readState());
+  if (!entry) {
+    notify({ title: "No closed tab to reopen", level: "info", timeout: 2200 });
+    return;
+  }
+  writeState(next);
+  const targetSpace = snapshot.spacesById.get(entry.spaceId)
+    ?? snapshot.spaces.find((s) => !s.offline && s.machine === entry.machine)
+    ?? snapshot.spaces.find((s) => !s.offline);
+  if (!targetSpace) return;
+  const args = { space: targetSpace.id };
+  if (entry.name) args.name = entry.name;
+  if (entry.folder) args.folder = entry.folder;
+  run("tab.new", args);
+  notify({
+    title: `Reopened ${entry.name || "tab"}`,
+    body: `Started a fresh terminal in ${targetSpace.name}.`,
+    level: "info",
+    timeout: 2600,
+  });
+}
+
+export async function fetchCoreMachines() {
+  const result = await hc(["machine", "ls", "--json"]);
+  if (result.code !== 0) return null;
+  try {
+    return (JSON.parse(result.stdout).machines ?? []).filter((m) => !m.temporary);
+  } catch {
+    return null;
+  }
+}
+
+export function openViewMenu(at = { x: 162, y: 46 }) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 452,
+    height: 324,
+    at,
+    props: { overlayView: "view", tab: "group" },
+  });
+}
+
+export function openStatusFilterMenu(at = { x: 204, y: 46 }) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 234,
+    height: 286,
+    at,
+    props: { overlayView: "status" },
+  });
+}
+
+export function openInboxPopover(at = { x: 238, y: 46 }) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 344,
+    height: 432,
+    at,
+    props: { overlayView: "inbox" },
+  });
+}
+
+export function openTabMenu(tab, groupKey) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 244,
+    height: 320,
+    props: { overlayView: "menu", menu: "tab", tabId: tab.id, groupKey },
+  });
+}
+
+export function openSpaceMenu(space) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 236,
+    height: 340,
+    props: { overlayView: "menu", menu: "space", spaceId: space.id },
+  });
+}
+
+export function openHostMenu(host) {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 216,
+    height: 150,
+    props: { overlayView: "menu", menu: "host", hostKey: host.key },
+  });
+}
+
+export function openPinnedMenu() {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 196,
+    height: 54,
+    props: { overlayView: "menu", menu: "pinned" },
+  });
+}
+
+export function openMachinesMenu() {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 224,
+    height: 320,
+    props: { overlayView: "menu", menu: "machines" },
+  });
+}

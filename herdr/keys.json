@@ -1,0 +1,15 @@
+{
+  "layout:session-sidebar": {
+    "cmd-alt-f": "session-sidebar.focus_search",
+    "cmd-shift-e": "session-sidebar.toggle_activity",
+    "cmd-shift-v": "session-sidebar.open_view_menu",
+    "cmd-shift-i": "session-sidebar.open_inbox",
+    "cmd-shift-m": "session-sidebar.mark_seen",
+    "cmd-alt-p": "session-sidebar.toggle_pin",
+    "cmd-alt-shift-c": "session-sidebar.toggle_collapse_all",
+    "cmd-alt-shift-t": "session-sidebar.reopen_closed",
+    "cmd-alt-n": "session-sidebar.next_attention",
+    "cmd-alt-shift-n": "session-sidebar.prev_attention",
+    "cmd-\\": "session-sidebar.toggle_rail"
+  }
+}

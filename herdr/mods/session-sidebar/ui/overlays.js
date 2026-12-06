@@ -1,0 +1,783 @@
+// Native Herdr overlays for Session Sidebar:
+// - View & filter (2-column popover: Group by / Sort by / Hosts / Status)
+// - Direct Status filter (right-click Activity Eye)
+// - Inbox ("Needs attention" popover)
+// - Context menus (Tab, Space with 6-color Herdr swatch strip + git worktree, Host, Pinned, Machines)
+// - Confirm dialog (closing busy tab or closing other tabs in space)
+
+import { div } from "gpui-kit";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import {
+  checking,
+  closeOverlay,
+  exec,
+  keys,
+  openOverlay,
+  props,
+  run,
+  setShared,
+  shared,
+  spaces,
+  window,
+} from "herdr";
+import { DEFAULT_COLOR, LOCAL_HOST_KEY, LOCAL_HOST_LABEL, PALETTE } from "../lib/model.js";
+import {
+  GROUP_MODES,
+  SORT_MODES,
+  SORT_SHORT_LABELS,
+  SPACE_COLORS_KEY,
+  STATUS_META,
+  STATUS_ORDER,
+  collapseOtherSpaces,
+  reorderPinnedIds,
+  setGroupingMode,
+  setHostPreset,
+  setStatusPreset,
+  toggleCollapseAllSpaces,
+  toggleHostFilter,
+  toggleStatusFilter,
+} from "../lib/state.js";
+import { buildViewModel, computeSpaceMoveIndex, computeTabMoveIndex } from "../lib/view_model.js";
+import {
+  closeOtherTabsWithConfirm,
+  closeTabNow,
+  closeTabWithConfirm,
+  collectSnapshot,
+  fetchCoreMachines,
+  markTabSeen,
+  readQuery,
+  readState,
+  selectTab,
+  toggleTabPin,
+  unpinAllTabs,
+  updateState,
+} from "./actions.js";
+import {
+  appTile,
+  chromeIcon,
+  formatShortcut,
+  glassPalette,
+  markFill,
+  ownIcon,
+  statusBadgePill,
+  statusDot,
+} from "./icons.js";
+
+function closeSelf() {
+  const id = props()?.overlay;
+  if (id) closeOverlay(id);
+}
+
+function menuCheckbox(t, checked) {
+  return h_flex()
+    .size(15)
+    .flex_none()
+    .rounded(4)
+    .border_1()
+    .border_color(checked ? t.solid : t.input)
+    .bg(checked ? t.solid : t.background)
+    .items_center()
+    .justify_center()
+    .when(checked, (el) => el.child(chromeIcon("check", 11).text_color(t.solid_foreground)));
+}
+
+function menuRow(t, id, { icon, label, value, hint, checked, active, danger, disabled, chevron, fixedLabel = false, onClick, onHover }) {
+  const g = glassPalette(t);
+  let row = h_flex()
+    .id(id)
+    .w_full()
+    .h(31)
+    .px(9)
+    .gap(8)
+    .rounded(8)
+    .flex_none()
+    .items_center()
+    .text_size(13)
+    .text_color(danger ? t.blocked : t.foreground)
+    .when(disabled, (el) => el.opacity(0.42))
+    .when(active && !disabled, (el) => el.bg(g.selected))
+    .when(!active && !disabled, (el) => el.hover((s) => s.bg(g.hover)))
+    .when(!disabled, (el) => el.cursor_pointer().on_click(onClick));
+
+  if (onHover && !disabled) {
+    row = row.on_hover((over, cx) => { if (over) onHover(cx); });
+  }
+  if (icon) row = row.child(icon.text_color(danger ? t.blocked : active ? t.foreground : t.muted));
+  if (fixedLabel) {
+    row = row.child(div().flex_none().child(label));
+    row = row.child(div().flex_1().min_w(0));
+  } else {
+    row = row.child(div().flex_1().min_w(0).truncate().child(label));
+  }
+  const metaColor = active ? t.muted : t.dim;
+  if (value) row = row.child(div().flex_initial().min_w(0).max_w(96).truncate().text_size(11.5).text_color(metaColor).child(value));
+  if (hint) row = row.child(div().flex_none().text_size(11).text_color(metaColor).child(hint));
+  if (checked) row = row.child(chromeIcon("check", 14).text_color(t.foreground));
+  if (chevron) row = row.child(chromeIcon("chevron-right", 12).text_color(metaColor));
+  return row;
+}
+
+export class SidebarOverlay {
+  constructor(options, cx) {
+    this.options = options;
+    this.focus = cx.focus_handle();
+    this.focus.focus();
+    this.scroll = ScrollHandle.new();
+    this.viewTab = options.tab ?? "group";
+    this.menuIndex = 0;
+    this.colorsOpen = false;
+    this.gitKind = null;
+    this.coreMachines = [];
+
+    if (checking()) return;
+    if (options.overlayView === "view" || (options.overlayView === "menu" && options.menu === "machines")) {
+      cx.spawn(async (c) => {
+        try {
+          const list = await fetchCoreMachines();
+          if (list) { this.coreMachines = list; c.notify(); }
+        } catch {}
+      });
+    }
+    if (options.overlayView === "menu" && options.menu === "space" && options.spaceId) {
+      const snap = collectSnapshot();
+      const sp = snap.spacesById.get(options.spaceId);
+      if (sp?.folder && !sp.offline) {
+        cx.spawn(async (c) => {
+          try {
+            const [top, common] = await Promise.all([
+              exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd: sp.folder, on: sp.machine }),
+              exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: sp.folder, on: sp.machine }),
+            ]);
+            if (top.code === 0 && common.code === 0) {
+              this.gitKind = common.stdout.replace(/\n$/, "") === `${top.stdout.replace(/\n$/, "")}/.git` ? "main" : "linked";
+              c.notify();
+            }
+          } catch {}
+        });
+      }
+    }
+  }
+
+  render(t) {
+    switch (this.options.overlayView) {
+      case "view": return this.renderViewPopover(t);
+      case "status": return this.renderStatusOnly(t);
+      case "inbox": return this.renderInbox(t);
+      case "confirm": return this.renderConfirm(t);
+      default: return this.renderContextMenu(t);
+    }
+  }
+
+  renderViewPopover(t) {
+    const state = readState();
+    const snap = collectSnapshot({ coreMachines: this.coreMachines });
+    const allHostKeys = snap.hosts.map((h) => h.key);
+    const activeHosts = new Set(state.hostsFilter ?? allHostKeys);
+    const activeStatuses = new Set(state.statusFilter ?? STATUS_ORDER);
+    const activeGroup = state.activity ? "status" : state.groupBy;
+    const hostVal = activeHosts.size === allHostKeys.length ? "All" : `${activeHosts.size}/${allHostKeys.length}`;
+    const statusVal = activeStatuses.size === STATUS_ORDER.length ? "All" : `${activeStatuses.size}/${STATUS_ORDER.length}`;
+    const spaceIds = snap.spaces.map((sp) => sp.id);
+    const allCollapsed = spaceIds.length > 0 && spaceIds.every((id) => state.collapsed.includes(`space:${id}`));
+    const hasNonDefaults = state.groupBy !== "host" || state.sortBy !== "manual" || state.activity
+      || state.hostsFilter !== null || state.statusFilter !== null;
+
+    const setTab = (tab, cx) => {
+      if (this.viewTab === tab) return;
+      this.viewTab = tab;
+      cx.notify();
+    };
+
+    const leftCol = v_flex()
+      .w(214)
+      .h_full()
+      .flex_none()
+      .p(5)
+      .gap(1)
+      .border_r(1)
+      .border_color(t.border)
+      .child(div().px(8).pt(4).pb(6).text_size(11).font_medium().text_color(t.dim).child("View & filter"))
+      .child(menuRow(t, "vf-group", {
+        icon: chromeIcon("layers", 14),
+        label: "Group by",
+        value: GROUP_MODES[activeGroup],
+        active: this.viewTab === "group",
+        chevron: true,
+        fixedLabel: true,
+        onClick: (_e, cx) => setTab("group", cx),
+        onHover: (cx) => setTab("group", cx),
+      }))
+      .child(menuRow(t, "vf-sort", {
+        icon: chromeIcon("clock", 14),
+        label: "Sort by",
+        value: SORT_SHORT_LABELS[state.sortBy] ?? SORT_MODES[state.sortBy],
+        active: this.viewTab === "sort",
+        chevron: true,
+        fixedLabel: true,
+        onClick: (_e, cx) => setTab("sort", cx),
+        onHover: (cx) => setTab("sort", cx),
+      }))
+      .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
+      .child(menuRow(t, "vf-hosts", {
+        icon: chromeIcon("server", 14),
+        label: "Hosts",
+        value: hostVal,
+        active: this.viewTab === "hosts",
+        chevron: true,
+        fixedLabel: true,
+        onClick: (_e, cx) => setTab("hosts", cx),
+        onHover: (cx) => setTab("hosts", cx),
+      }))
+      .child(menuRow(t, "vf-status", {
+        icon: chromeIcon("circle-check", 14),
+        label: "Status",
+        value: statusVal,
+        active: this.viewTab === "status",
+        chevron: true,
+        fixedLabel: true,
+        onClick: (_e, cx) => setTab("status", cx),
+        onHover: (cx) => setTab("status", cx),
+      }))
+      .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
+      .child(menuRow(t, "vf-collapse", {
+        icon: chromeIcon(allCollapsed ? "chevron-down" : "chevron-right", 14),
+        label: allCollapsed ? "Expand all" : "Collapse all",
+        disabled: spaceIds.length === 0,
+        onClick: () => {
+          updateState((s) => toggleCollapseAllSpaces(s, spaceIds));
+          closeSelf();
+        },
+      }))
+      .child(menuRow(t, "vf-new-space", {
+        icon: chromeIcon("plus", 14),
+        label: "New space",
+        onClick: () => {
+          closeSelf();
+          run("space.new");
+        },
+      }))
+      .child(menuRow(t, "vf-reset", {
+        icon: chromeIcon("x", 14),
+        label: "Reset to defaults",
+        disabled: !hasNonDefaults,
+        onClick: () => {
+          updateState((s) => ({
+            ...s,
+            groupBy: "host",
+            sortBy: "manual",
+            activity: false,
+            hostsFilter: null,
+            statusFilter: null,
+          }));
+        },
+      }));
+
+    let rightItems = [];
+    if (this.viewTab === "group") {
+      rightItems = Object.entries(GROUP_MODES).map(([id, label]) =>
+        menuRow(t, `grp-${id}`, {
+          label,
+          checked: activeGroup === id,
+          onClick: () => updateState((s) => setGroupingMode(s, id)),
+        })
+      );
+    } else if (this.viewTab === "sort") {
+      rightItems = Object.entries(SORT_MODES).map(([id, label]) =>
+        menuRow(t, `srt-${id}`, {
+          label,
+          checked: state.sortBy === id,
+          onClick: () => updateState((s) => ({ ...s, sortBy: id })),
+        })
+      );
+    } else if (this.viewTab === "hosts") {
+      rightItems = [
+        menuRow(t, "host-all", {
+          label: "All hosts",
+          checked: state.hostsFilter === null,
+          onClick: () => updateState((s) => setHostPreset(s, "all", snap.hosts)),
+        }),
+        menuRow(t, "host-online", {
+          label: "Online only",
+          onClick: () => updateState((s) => setHostPreset(s, "online", snap.hosts)),
+        }),
+        div().mx(7).my(4).h(1).flex_none().bg(t.border),
+        ...snap.hosts.map((h) => {
+          const checked = activeHosts.has(h.key);
+          return h_flex()
+            .id(`host-chk-${h.key}`)
+            .w_full()
+            .h(31)
+            .px(8)
+            .gap(9)
+            .rounded(7)
+            .flex_none()
+            .items_center()
+            .text_size(12.8)
+            .text_color(t.foreground)
+            .when(!h.online, (el) => el.opacity(0.6))
+            .hover((s) => s.bg(t.hover))
+            .cursor_pointer()
+            .on_click(() => updateState((s) => toggleHostFilter(s, h.key, allHostKeys)))
+            .child(menuCheckbox(t, checked))
+            .child(div().flex_1().min_w(0).truncate().child(h.name))
+            .when(!h.online, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("offline")));
+        }),
+      ];
+    } else {
+      rightItems = this.buildStatusRows(t, activeStatuses);
+    }
+
+    const needsScroll = rightItems.length > 9;
+    const rightCol = v_flex()
+      .id("vf-right")
+      .flex_1()
+      .min_w(0)
+      .h_full()
+      .p(5)
+      .gap(1)
+      .when(needsScroll, (el) => el.overflow_y_scrollbar().mode("hover"))
+      .children(rightItems);
+
+    return h_flex()
+      .id("ss-view-popover")
+      .track_focus(this.focus)
+      .w_full()
+      .h(312)
+      .items_stretch()
+      .bg(t.popover)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
+      })
+      .child(leftCol)
+      .child(rightCol);
+  }
+
+  buildStatusRows(t, activeStatuses) {
+    return [
+      menuRow(t, "st-all", {
+        label: "All statuses",
+        checked: activeStatuses.size === STATUS_ORDER.length,
+        onClick: () => updateState((s) => setStatusPreset(s, "all")),
+      }),
+      menuRow(t, "st-attn", {
+        label: "Attention only",
+        onClick: () => updateState((s) => setStatusPreset(s, "attention")),
+      }),
+      div().mx(7).my(4).h(1).flex_none().bg(t.border),
+      ...STATUS_ORDER.map((st) => {
+        const checked = activeStatuses.has(st);
+        return h_flex()
+          .id(`st-chk-${st}`)
+          .w_full()
+          .h(31)
+          .px(8)
+          .gap(9)
+          .rounded(7)
+          .flex_none()
+          .items_center()
+          .text_size(12.8)
+          .text_color(t.foreground)
+          .hover((s) => s.bg(t.hover))
+          .cursor_pointer()
+          .on_click(() => updateState((s) => toggleStatusFilter(s, st)))
+          .child(menuCheckbox(t, checked))
+          .child(div().flex_1().min_w(0).truncate().child(STATUS_META[st].label))
+          .child(statusDot(t, st));
+      }),
+    ];
+  }
+
+  renderStatusOnly(t) {
+    const state = readState();
+    const activeStatuses = new Set(state.statusFilter ?? STATUS_ORDER);
+    return v_flex()
+      .id("ss-status-popover")
+      .track_focus(this.focus)
+      .size_full()
+      .p(5)
+      .gap(1)
+      .bg(t.popover)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
+      })
+      .child(div().px(8).pt(4).pb(6).text_size(11).font_medium().text_color(t.dim).child("Status filter"))
+      .children(this.buildStatusRows(t, activeStatuses));
+  }
+
+  renderInbox(t) {
+    const state = readState();
+    const snap = collectSnapshot();
+    const vm = buildViewModel(snap, state, readQuery());
+    const list = vm.attentionTabs;
+
+    return v_flex()
+      .id("ss-inbox-popover")
+      .track_focus(this.focus)
+      .size_full()
+      .p(5)
+      .bg(t.popover)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
+      })
+      .child(
+        h_flex()
+          .px(8)
+          .pt(4)
+          .pb(6)
+          .items_center()
+          .justify_between()
+          .text_size(11)
+          .font_medium()
+          .text_color(t.dim)
+          .child("Needs attention")
+          .when(list.length > 0, (el) => el.child(String(list.length)))
+      )
+      .when(list.length === 0, (el) =>
+        el.child(
+          v_flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap(6)
+            .px(16)
+            .child(chromeIcon("circle-check", 24).text_color(t.done))
+            .child(div().text_size(12.5).font_medium().text_color(t.foreground).child("Nothing needs you"))
+            .child(div().text_size(11.5).text_color(t.dim).child("Tabs waiting on you or failed appear here."))
+        )
+      )
+      .when(list.length > 0, (el) =>
+        el.child(
+          v_flex()
+            .id("ss-inbox-scroll")
+            .flex_1()
+            .min_h(0)
+            .gap(2)
+            .overflow_y_scrollbar()
+            .mode("hover")
+            .children(list.map((tab) => {
+              const g = glassPalette(t);
+              const ctx = tab.machine ? `${tab.spaceName} · ${tab.hostName}` : tab.spaceName;
+              const cleanSummary = String(tab.summary ?? "")
+                .replace(/^(?:[πΠ]\s*[!>·•*-]*\s*|\[[!.]\]\s*)+/u, "")
+                .trim();
+              const summaryDiffers = cleanSummary && cleanSummary.toLowerCase() !== tab.title.trim().toLowerCase();
+              return h_flex()
+                .id(`inbox-${tab.id}`)
+                .px(9)
+                .py(7)
+                .gap(10)
+                .rounded(10)
+                .flex_none()
+                .items_start()
+                .hover((s) => s.bg(g.hover))
+                .cursor_pointer()
+                .on_click(() => {
+                  closeSelf();
+                  selectTab(tab);
+                })
+                .child(div().pt(1).child(appTile(tab.leadPane?.program, tab.status, t, { size: 22, radius: 6, showDot: true })))
+                .child(
+                  v_flex()
+                    .flex_1()
+                    .min_w(0)
+                    .gap(2)
+                    .child(
+                      h_flex()
+                        .gap(6)
+                        .items_center()
+                        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(tab.title))
+                        .child(statusBadgePill(t, tab.status))
+                    )
+                    .child(
+                      h_flex()
+                        .min_w(0)
+                        .gap(6)
+                        .items_center()
+                        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(ctx))
+                        .when(Boolean(tab.age), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(tab.age)))
+                    )
+                    .when(Boolean(summaryDiffers), (el) =>
+                      el.child(
+                        div()
+                          .mt(2)
+                          .px(8)
+                          .py(5)
+                          .rounded(7)
+                          .border_1()
+                          .border_color(g.insetBorder)
+                          .bg(g.insetBg)
+                          .truncate()
+                          .text_size(11.5)
+                          .text_color(t.muted)
+                          .child(cleanSummary)
+                      )
+                    )
+                )
+                .when(tab.status === "failed", (row) =>
+                  row.child(
+                    h_flex()
+                      .id(`inbox-dismiss-${tab.id}`)
+                      .size(22)
+                      .flex_none()
+                      .rounded(6)
+                      .items_center()
+                      .justify_center()
+                      .text_color(t.dim)
+                      .hover((s) => s.bg(g.selected).text_color(t.foreground))
+                      .tooltip("Mark seen")
+                      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                      .on_click((_e, cx) => {
+                        cx.stop_propagation();
+                        markTabSeen(tab);
+                      })
+                      .child(chromeIcon("x", 12))
+                  )
+                );
+            }))
+        )
+      );
+  }
+
+  renderConfirm(t) {
+    const { title, detail, action, tabIds } = this.options;
+    const confirm = () => {
+      closeSelf();
+      if (action === "close_tabs" && Array.isArray(tabIds)) {
+        const snap = collectSnapshot();
+        for (const id of tabIds) {
+          const tab = snap.tabsById.get(id);
+          if (tab) closeTabNow(tab);
+        }
+      }
+    };
+    const btn = (id, label, primary, onClick) =>
+      h_flex()
+        .id(id)
+        .h(32)
+        .px(14)
+        .items_center()
+        .rounded(8)
+        .border_1()
+        .border_color(primary ? t.solid : t.input)
+        .bg(primary ? t.solid : t.raised)
+        .text_color(primary ? t.solid_foreground : t.foreground)
+        .text_size(12.5)
+        .font_medium()
+        .cursor_pointer()
+        .hover((s) => s.opacity(0.88))
+        .on_click(onClick)
+        .child(label);
+
+    return v_flex()
+      .id("ss-confirm-dialog")
+      .track_focus(this.focus)
+      .size_full()
+      .p(18)
+      .gap(12)
+      .bg(t.popover)
+      .text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key === "enter") { confirm(); cx.stop_propagation(); }
+        else if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
+      })
+      .child(
+        h_flex()
+          .items_center()
+          .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title ?? "Confirm"))
+          .child(div().text_size(11).text_color(t.dim).child("Esc"))
+      )
+      .child(div().flex_1().text_color(t.muted).child(detail ?? ""))
+      .child(
+        h_flex()
+          .justify_end()
+          .gap(8)
+          .child(btn("ss-confirm-no", "Cancel", false, closeSelf))
+          .child(btn("ss-confirm-yes", "Confirm", true, confirm))
+      );
+  }
+
+  renderContextMenu(t) {
+    const kind = this.options.menu;
+    const snap = collectSnapshot({ coreMachines: this.coreMachines });
+    const state = readState();
+    const vm = buildViewModel(snap, state, readQuery());
+    const mac = window()?.platform === "macos";
+
+    const shortcutHint = (actionName) => formatShortcut(
+      keys().find((k) => k.action === actionName)?.keys,
+      mac
+    );
+
+    let items = [];
+    if (kind === "tab") {
+      const tab = snap.tabsById.get(this.options.tabId);
+      const sp = tab ? snap.spacesById.get(tab.spaceId) : null;
+      if (!tab || !sp) { closeSelf(); return div(); }
+      const pinned = vm.effectivePinnedIds.includes(tab.id);
+      const inPinned = this.options.groupKey === "pinned";
+
+      let onUp = null;
+      let onDown = null;
+      if (inPinned) {
+        const idx = vm.effectivePinnedIds.indexOf(tab.id);
+        if (idx > 0) {
+          onUp = () => updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx - 1], false));
+        }
+        if (idx >= 0 && idx < vm.effectivePinnedIds.length - 1) {
+          onDown = () => updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx + 1], true));
+        }
+      } else if (state.sortBy === "manual") {
+        const idx = sp.tabIds.indexOf(tab.id);
+        if (idx > 0) {
+          const targetIdx = computeTabMoveIndex(snap, tab.id, sp.tabIds[idx - 1], false);
+          if (targetIdx !== null) onUp = () => run("tab.move", { id: tab.id, index: targetIdx });
+        }
+        if (idx >= 0 && idx < sp.tabIds.length - 1) {
+          const targetIdx = computeTabMoveIndex(snap, tab.id, sp.tabIds[idx + 1], true);
+          if (targetIdx !== null) onDown = () => run("tab.move", { id: tab.id, index: targetIdx });
+        }
+      }
+
+      items = [
+        { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
+        { label: pinned ? "Unpin" : "Pin to top", icon: chromeIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => toggleTabPin(tab, vm.effectivePinnedIds) },
+        ...(tab.status === "done" || tab.status === "failed"
+          ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 14), hint: shortcutHint("session-sidebar.mark_seen"), action: () => markTabSeen(tab) }]
+          : []),
+        null,
+        { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
+        { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: !onDown || tab.offline, action: onDown ?? (() => {}) },
+        null,
+        { label: "Close other tabs in space", icon: chromeIcon("x", 14), disabled: sp.tabIds.length <= 1 || tab.offline, action: () => closeOtherTabsWithConfirm(sp, tab.id, snap) },
+        { label: "Close tab", icon: chromeIcon("x", 14), danger: true, disabled: tab.offline, action: () => closeTabWithConfirm(tab) },
+      ];
+    } else if (kind === "space") {
+      const sp = snap.spacesById.get(this.options.spaceId);
+      if (!sp) { closeSelf(); return div(); }
+      const rawSpaces = spaces();
+      const siblings = rawSpaces.filter((s) => (s.machine ?? null) === (sp.machine ?? null));
+      const idx = siblings.findIndex((s) => s.id === sp.id);
+      const upIndex = idx > 0 ? computeSpaceMoveIndex(rawSpaces, sp.id, siblings[idx - 1].id, false) : null;
+      const downIndex = idx >= 0 && idx < siblings.length - 1 ? computeSpaceMoveIndex(rawSpaces, sp.id, siblings[idx + 1].id, true) : null;
+
+      const worktreeAction = (label, action) => ({
+        label,
+        icon: chromeIcon("git-branch", 14),
+        action: () => openOverlay({
+          mod: "worktree",
+          kind: "dialog",
+          ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
+          props: { space: sp.id, action },
+        }),
+      });
+
+      items = [
+        { label: "New tab", icon: chromeIcon("plus", 14), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) },
+        { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("space.rename"), disabled: sp.offline, action: () => run("space.rename", { id: sp.id }) },
+        ...(this.gitKind ? [worktreeAction("New worktree", "new"), worktreeAction("Open worktree", "open")] : []),
+        ...(this.gitKind === "linked" ? [worktreeAction("Remove worktree", "remove")] : []),
+        { label: "Color", icon: chromeIcon("circle-check", 14), isColor: true, keepOpen: true, action: (_e, cx) => { this.colorsOpen = !this.colorsOpen; cx.notify(); } },
+        null,
+        { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: upIndex === null || sp.offline, action: () => { if (upIndex !== null) run("space.move", { id: sp.id, index: upIndex }); } },
+        { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: downIndex === null || sp.offline, action: () => { if (downIndex !== null) run("space.move", { id: sp.id, index: downIndex }); } },
+        { label: "Collapse other spaces", icon: chromeIcon("layers", 14), action: () => updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))) },
+        null,
+        { label: "Close space", icon: chromeIcon("x", 14), danger: true, disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
+      ];
+    } else if (kind === "host") {
+      const host = snap.hostsByKey.get(this.options.hostKey);
+      if (!host) { closeSelf(); return div(); }
+      items = [
+        { label: "New space", icon: chromeIcon("plus", 14), disabled: !host.online, action: () => run("space.new", { machine: host.machine ?? "" }) },
+        ...(!host.local ? [{ label: "Manage machines", icon: chromeIcon("settings", 14), action: () => run("app.settings", { section: "machines" }) }] : []),
+      ];
+    } else if (kind === "pinned") {
+      items = [
+        { label: "Unpin all", icon: chromeIcon("pin-off", 14), disabled: vm.effectivePinnedIds.length === 0, action: () => unpinAllTabs(snap) },
+      ];
+    } else if (kind === "machines") {
+      const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
+      items = [
+        ...snap.hosts.map((h) => ({
+          label: h.online ? h.name : `${h.name} (${h.state})`,
+          icon: chromeIcon(h.local ? "monitor" : "server", 14),
+          checked: (h.machine ?? null) === activeMachine,
+          action: () => {
+            const first = spaces().find((s) => (s.machine ?? null) === (h.machine ?? null));
+            if (first) run("space.select", { id: first.id });
+            else run("space.new", { machine: h.machine ?? "" });
+          },
+        })),
+        null,
+        { label: "Add machine", icon: chromeIcon("plus", 14), action: () => run("mod.open", { name: "machine-add" }) },
+        { label: "Manage machines", icon: chromeIcon("settings", 14), action: () => run("app.settings", { section: "machines" }) },
+      ];
+    }
+
+    const selectedColor = shared(SPACE_COLORS_KEY)?.[this.options.spaceId] ?? DEFAULT_COLOR;
+    const chooseColor = (token) => {
+      if (!checking() && spaces().some((s) => s.id === this.options.spaceId)) {
+        setShared(SPACE_COLORS_KEY, { ...(shared(SPACE_COLORS_KEY) ?? {}), [this.options.spaceId]: token });
+      }
+      closeSelf();
+    };
+
+    return v_flex()
+      .id("ss-context-menu")
+      .track_focus(this.focus)
+      .size_full()
+      .p(5)
+      .bg(t.popover)
+      .overflow_y_scrollbar()
+      .mode("hover")
+      .track_scroll(this.scroll)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
+      })
+      .children(items.flatMap((it, i) => {
+        if (it === null) return [div().mx(7).my(4).h(1).flex_none().bg(t.border)];
+        const row = menuRow(t, `cm-${i}`, {
+          icon: it.icon,
+          label: it.label,
+          hint: it.hint,
+          checked: it.checked,
+          danger: it.danger,
+          disabled: it.disabled,
+          chevron: it.isColor && !this.colorsOpen,
+          onClick: (e, cx) => {
+            if (!it.keepOpen) closeSelf();
+            it.action(e, cx);
+          },
+        });
+        if (!it.isColor || !this.colorsOpen) return [row];
+        const swatches = h_flex()
+          .h(33)
+          .px(6)
+          .gap(3)
+          .flex_none()
+          .items_center()
+          .children(PALETTE.map(([token, label]) =>
+            h_flex()
+              .id(`sw-${token}`)
+              .size(28)
+              .items_center()
+              .justify_center()
+              .rounded(5)
+              .tooltip(label)
+              .cursor_pointer()
+              .hover((s) => s.bg(t.hover))
+              .on_click(() => chooseColor(token))
+              .child(
+                h_flex()
+                  .size(16)
+                  .items_center()
+                  .justify_center()
+                  .rounded(4)
+                  .bg(markFill(t, token))
+                  .when(token === selectedColor, (el) => el.child(chromeIcon("check", 11).text_color(t.chrome)))
+              )
+          ));
+        return [row, swatches];
+      }));
+  }
+}
