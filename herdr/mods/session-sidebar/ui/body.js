@@ -1,7 +1,7 @@
 // Unified scrollable sidebar body — Rex / Apple-native frosted macOS visual design:
 // Inline Input search, filter banner, outside-filter sticky tab, Pinned section (normal + Activity),
-// 1:1 Herdr Spaces -> Tabs (with colored rounded app icon tiles, Rex-style Activity inset callout cards,
-// and grouped multi-pane split cards), drag-and-drop reorder, Disconnected hosts drawer,
+// 1:1 Herdr Spaces -> Tabs (with colored rounded app icon tiles, Rex-style stacked tiles for
+// multi-pane tabs, and Activity inset callout cards), drag-and-drop reorder, Disconnected hosts drawer,
 // folded rail mode, Dock badge + setAgentOrder sync, and nextCommand() shortcut dispatch.
 
 import { div } from "gpui-kit";
@@ -16,7 +16,7 @@ import {
   spaces,
   window,
 } from "herdr";
-import { EMOJI_RE, updateHostCache } from "../lib/model.js";
+import { EMOJI_RE, formatTabTooltip, secondaryTabPanes, updateHostCache } from "../lib/model.js";
 import {
   STATUS_ORDER,
   reorderPinnedIds,
@@ -59,6 +59,7 @@ import {
   letterMark,
   lettersOn,
   markFill,
+  ownIcon,
   sectionStatusDot,
   spaceMark,
   statusMark,
@@ -96,9 +97,6 @@ function activityCalloutMeta(t, status) {
   if (status === "failed") {
     return { headline: "Failed", color: t.ansi1 ?? t.blocked };
   }
-  if (status === "working") {
-    return { headline: "Working", color: t.working };
-  }
   return null;
 }
 
@@ -106,6 +104,7 @@ export class SidebarBody {
   constructor(cx) {
     this.scroll = ScrollHandle.new();
     this.hoveredRow = null;
+    this.hoveredSection = null;
     this.hoveredSpace = null;
     this.hoveredHost = null;
     this.drag = null;      // { kind: "tab" | "pinned" | "space", id, spaceId?, machine? }
@@ -245,20 +244,21 @@ export class SidebarBody {
 
   renderSearch(t, g, query) {
     return h_flex()
-      .px(10)
-      .pt(4)
-      .pb(6)
+      .pl(8)
+      .pr(10)
+      .pt(2)
+      .pb(5)
       .flex_none()
       .child(
         h_flex()
           .id("ss-search-box")
-          .h(30)
+          .h(28)
           .flex_1()
           .min_w(0)
-          .px(9)
-          .gap(7)
+          .px(8)
+          .gap(6)
           .items_center()
-          .rounded(9)
+          .rounded(8)
           .border_1()
           .border_color(this.searchFocused ? t.accent : g.inputBorder)
           .bg(this.searchFocused ? g.inputFocusBg : g.inputBg)
@@ -273,8 +273,8 @@ export class SidebarBody {
               cx.notify();
             }
           })
-          .child(chromeIcon("search", 13.5).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().min_w(0).text_size(13).text_color(t.foreground))
+          .child(ownIcon("search", 13.5).text_color(t.dim))
+          .child(Input.new(this.input).flex_1().h_full().min_w(0).text_size(12.5).text_color(t.foreground))
           .when(Boolean(query), (el) =>
             el.child(
               h_flex()
@@ -342,29 +342,38 @@ export class SidebarBody {
       );
   }
 
-  renderSectionHead(t, g, { id, label, count, status = null, first = false, collapsed, searching, onToggle, onRightClick }) {
+  renderSectionHead(t, g, { id, label, count, icon = null, status = null, first = false, collapsed, searching, onToggle, onRightClick }) {
     const dot = status ? sectionStatusDot(t, status) : null;
+    const isHovered = this.hoveredSection === id;
     let el = h_flex()
       .id(id)
       .mt(first ? 2 : 10)
-      .mb(3)
-      .h(26)
-      .px(9)
-      .gap(6)
+      .mb(1)
+      .h(22)
+      .px(8)
+      .gap(5)
       .flex_none()
       .items_center()
-      .rounded(8)
-      .text_size(12)
+      .rounded(7)
+      .text_size(11.5)
       .hover((s) => s.bg(g.hover))
       .cursor_pointer()
+      .on_hover((over, cx) => {
+        if (over) this.hoveredSection = id;
+        else if (this.hoveredSection === id) this.hoveredSection = null;
+        cx.notify();
+      })
       .on_click((_e, cx) => {
         if (!searching) onToggle(cx);
       })
-      .child(div().font_medium().truncate().text_color(t.muted).child(label))
+      .when(Boolean(icon), (h) => h.child(icon))
+      .child(div().font_semibold().truncate().text_color(g.sectionText).child(label))
       .when(Boolean(dot), (h) => h.child(dot))
-      .child(div().text_size(11.5).text_color(t.dim).opacity(0.85).child(String(count)))
+      .child(div().text_size(11).font_medium().text_color(t.dim).opacity(0.78).child(String(count)))
       .child(div().flex_1())
-      .child(chromeIcon(collapsed ? "chevron-right" : "chevron-down", 11).text_color(t.dim));
+      .when(collapsed || isHovered, (h) =>
+        h.child(ownIcon(collapsed ? "chevron-right" : "chevron-down", 12).text_color(t.dim))
+      );
 
     if (onRightClick) {
       el = el.on_mouse_down("right", (e, cx) => {
@@ -375,7 +384,7 @@ export class SidebarBody {
     return el;
   }
 
-  renderInsetCallout(t, g, status, title, summary) {
+  renderInsetCallout(t, g, status, title, summary, active = false) {
     const meta = activityCalloutMeta(t, status);
     if (!meta) return null;
     const detail = distinctDetail(title, summary);
@@ -386,8 +395,8 @@ export class SidebarBody {
       .gap(2)
       .rounded(8)
       .border_1()
-      .border_color(g.insetBorder)
-      .bg(g.insetBg)
+      .border_color(active ? g.insetSelectedBorder : g.insetBorder)
+      .bg(active ? g.insetSelectedBg : g.insetBg)
       .child(div().text_size(11.5).font_semibold().text_color(meta.color).child(meta.headline))
       .when(Boolean(detail), (box) =>
         box.child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(detail))
@@ -401,12 +410,9 @@ export class SidebarBody {
     const isDragging = this.drag && (this.drag.kind === "tab" || this.drag.kind === "pinned") && this.drag.id === tab.id;
     const isDropTarget = this.dragOver?.id === rowId;
     const dropAfter = Boolean(this.dragOver?.after);
-    const multi = tab.panes.length > 1;
     const detailed = vm.detailed;
     const ctxBase = tab.machine ? `${tab.spaceName} · ${tab.hostName}` : tab.spaceName;
-    const ctxText = showContext
-      ? (groupKey === "pinned" && detailed ? `★ Pinned · ${ctxBase}` : ctxBase)
-      : "";
+    const ctxText = showContext ? ctxBase : "";
 
     const hoverActions = h_flex()
       .gap(2)
@@ -417,8 +423,8 @@ export class SidebarBody {
           .child(
             h_flex()
               .id(`pin-${rowId}`)
-              .size(22)
-              .rounded(6)
+              .size(20)
+              .rounded(5)
               .items_center()
               .justify_center()
               .text_color(t.dim)
@@ -431,13 +437,13 @@ export class SidebarBody {
                 cx.stop_propagation();
                 toggleTabPin(tab, vm.effectivePinnedIds);
               })
-              .child(chromeIcon(isPinned ? "pin-off" : "pin", 12.5))
+              .child(chromeIcon(isPinned ? "pin-off" : "pin", 12))
           )
           .child(
             h_flex()
               .id(`close-${rowId}`)
-              .size(22)
-              .rounded(6)
+              .size(20)
+              .rounded(5)
               .items_center()
               .justify_center()
               .text_color(t.dim)
@@ -450,13 +456,13 @@ export class SidebarBody {
                 cx.stop_propagation();
                 closeTabWithConfirm(tab);
               })
-              .child(chromeIcon("x", 12.5))
+              .child(chromeIcon("x", 12))
           )
       );
 
-    const applyDragHandlers = (el, paneId = null) => {
+    const applyDragHandlers = (el) => {
       if (!draggable || tab.offline) {
-        return el.on_click(() => selectTab(tab, paneId));
+        return el.on_click(() => selectTab(tab));
       }
       return el
         .on_mouse_down("left", () => {
@@ -486,7 +492,7 @@ export class SidebarBody {
           if (!activeDrag) return;
           cx.stop_propagation();
           if (activeDrag.id === tab.id) {
-            selectTab(tab, paneId);
+            selectTab(tab);
             cx.notify();
             return;
           }
@@ -505,177 +511,107 @@ export class SidebarBody {
         });
     };
 
-    let container;
-    if (multi) {
-      container = v_flex()
-        .id(rowId)
-        .relative()
-        .my(2)
-        .p(4)
-        .gap(2)
-        .flex_none()
-        .rounded(10)
-        .border_1()
-        .border_color(tab.active ? g.selectedBorder : g.cardBorder)
-        .bg(tab.active ? g.selected : g.cardBg)
-        .when(tab.offline, (el) => el.opacity(0.54))
-        .when(isDragging, (el) => el.opacity(0.4))
-        .transition("opacity", { duration: 120, easing: "ease-out" })
-        .cursor_pointer()
-        .on_hover((over, cx) => {
-          if (over) this.hoveredRow = rowId;
-          else if (this.hoveredRow === rowId) this.hoveredRow = null;
-          cx.notify();
-        })
-        .on_mouse_down("right", (_e, cx) => {
-          cx.stop_propagation();
-          openTabMenu(tab, groupKey);
-        })
-        .children(tab.panes.map((pane, idx) => {
-          const isFirst = idx === 0;
-          const subLabel = isFirst ? tab.title : pane.title;
-          const paneFocused = tab.active && snap.focusedPaneId === pane.id;
-          const subTitleColor = (pane.status !== "idle" || tab.active) ? t.foreground : t.muted;
-          const showSubLine2 = detailed || (isFirst && Boolean(ctxText));
-          const subLine2Left = isFirst && ctxText ? ctxText : distinctDetail(subLabel, pane.summary) ?? "";
-          const callout = detailed ? this.renderInsetCallout(t, g, pane.status, subLabel, pane.summary) : null;
+    const lead = tab.leadPane ?? tab.panes[0] ?? null;
+    const stackPrograms = secondaryTabPanes(tab).map((p) => p.program);
+    const isTwoLine = detailed || Boolean(ctxText);
+    const callout = detailed ? this.renderInsetCallout(t, g, tab.status, tab.title, tab.summary, tab.active) : null;
+    const titleColor = (tab.active || tab.status === "blocked" || tab.status === "failed" || detailed)
+      ? g.tabTextStrong
+      : g.tabText;
+    const titleWeight = tab.active ? "semibold" : true;
 
-          const subEl = h_flex()
-            .id(`${rowId}-p-${pane.id}`)
-            .px(6)
-            .py(5)
-            .gap(9)
-            .rounded(8)
-            .items_start()
-            .when(paneFocused, (el) => el.bg(g.hover))
-            .hover((s) => s.bg(g.hover))
-            .child(div().pt(1).child(appTile(pane.program, pane.status, t, { size: 20, radius: 5.5, showDot: true })))
-            .child(
-              v_flex()
-                .flex_1()
-                .min_w(0)
-                .gap(2)
-                .child(
-                  h_flex()
-                    .min_w(0)
-                    .h(22)
-                    .gap(6)
-                    .items_center()
-                    .child(div().flex_1().min_w(0).child(highlightedText(t, subLabel, vm.query, subTitleColor, isFirst && (tab.active || detailed))))
-                    .when(isFirst && isHovered, (el) => el.child(hoverActions))
-                    .when(!isFirst || !isHovered, (el) =>
-                      el
-                        .when(!detailed || pane.status === "working", (s) => s.child(statusMark(t, pane.status, true)))
-                        .when(isFirst && !showSubLine2 && Boolean(tab.age), (s) =>
-                          s.child(div().flex_none().text_size(11.5).text_color(t.dim).child(tab.age))
-                        )
-                    )
-                )
-                .when(showSubLine2 && (Boolean(subLine2Left) || (isFirst && Boolean(tab.age))), (el) =>
-                  el.child(
-                    h_flex()
-                      .min_w(0)
-                      .gap(6)
-                      .items_center()
-                      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(subLine2Left))
-                      .when(isFirst && Boolean(tab.age), (sub) =>
-                        sub.child(div().flex_none().text_size(11.5).text_color(t.dim).child(tab.age))
-                      )
-                  )
-                )
-                .when(Boolean(callout), (el) => el.child(callout))
-            );
-          return applyDragHandlers(subEl, pane.id);
-        }));
-    } else {
-      const lead = tab.leadPane;
-      const isTwoLine = detailed || Boolean(ctxText);
-      const callout = detailed ? this.renderInsetCallout(t, g, tab.status, tab.title, tab.summary) : null;
-      const titleColor = (tab.active || tab.status === "blocked" || tab.status === "failed" || tab.status === "working" || detailed)
-        ? t.foreground
-        : t.muted;
-
-      const base = h_flex()
-        .id(rowId)
-        .relative()
-        .min_h(detailed ? 48 : isTwoLine ? 44 : 36)
-        .px(9)
-        .py(detailed ? 8 : isTwoLine ? 7 : 6)
-        .gap(10)
-        .flex_none()
-        .rounded(10)
-        .border_1()
-        .border_color(tab.active ? g.selectedBorder : "#00000000")
-        .items_start()
-        .when(tab.active, (el) => el.bg(g.selected))
-        .when(!tab.active, (el) => el.hover((s) => s.bg(g.hover)))
-        .when(tab.offline, (el) => el.opacity(0.54))
-        .when(isDragging, (el) => el.opacity(0.4))
-        .transition("opacity", { duration: 120, easing: "ease-out" })
-        .cursor_pointer()
-        .tooltip([tab.spaceName, tab.title, tab.machine].filter(Boolean).join(" · "))
-        .on_hover((over, cx) => {
-          if (over) this.hoveredRow = rowId;
-          else if (this.hoveredRow === rowId) this.hoveredRow = null;
-          cx.notify();
-        })
-        .on_mouse_down("right", (_e, cx) => {
-          cx.stop_propagation();
-          openTabMenu(tab, groupKey);
-        })
-        .child(div().pt(isTwoLine ? 1 : 0).child(appTile(lead?.program, tab.status, t, { size: 22, radius: 6, showDot: true })))
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w(0)
-            .gap(2)
-            .child(
-              h_flex()
-                .min_w(0)
-                .h(22)
-                .gap(6)
-                .items_center()
-                .child(div().flex_1().min_w(0).child(highlightedText(t, tab.title, vm.query, titleColor, tab.active || detailed)))
-                .when(isHovered, (el) => el.child(hoverActions))
-                .when(!isHovered, (el) =>
-                  el
-                    .when(!detailed || tab.status === "working", (s) => s.child(statusMark(t, tab.status, false)))
-                    .when(!isTwoLine && Boolean(tab.age), (s) =>
-                      s.child(div().flex_none().text_size(11.5).text_color(t.dim).child(tab.age))
-                    )
-                )
-            )
-            .when(isTwoLine, (el) =>
-              el.child(
-                h_flex()
-                  .min_w(0)
-                  .gap(6)
-                  .items_center()
-                  .child(
-                    div()
-                      .flex_1()
-                      .min_w(0)
-                      .truncate()
-                      .text_size(12)
-                      .text_color(t.dim)
-                      .child(ctxText || distinctDetail(tab.title, tab.summary) || "")
-                  )
-                  .when(Boolean(tab.age), (sub) =>
-                    sub.child(div().flex_none().text_size(11.5).text_color(t.dim).child(tab.age))
+    const base = h_flex()
+      .id(rowId)
+      .relative()
+      .min_h(callout ? 46 : isTwoLine ? 42 : 28)
+      .px(isTwoLine ? 9 : 10)
+      .py(callout ? 7 : isTwoLine ? 6 : 3)
+      .gap(8)
+      .flex_none()
+      .when(isTwoLine || Boolean(callout), (el) => el.rounded(12))
+      .when(!isTwoLine && !callout, (el) => el.rounded_full())
+      .border_1()
+      .border_color(tab.active ? g.selectedBorder : "#00000000")
+      .items_start()
+      .when(tab.active, (el) => el.bg(g.selected))
+      .when(!tab.active, (el) => el.hover((s) => s.bg(g.hover)))
+      .when(tab.offline, (el) => el.opacity(0.54))
+      .when(isDragging, (el) => el.opacity(0.4))
+      .transition("opacity", { duration: 120, easing: "ease-out" })
+      .cursor_pointer()
+      .tooltip(formatTabTooltip(tab))
+      .on_hover((over, cx) => {
+        if (over) this.hoveredRow = rowId;
+        else if (this.hoveredRow === rowId) this.hoveredRow = null;
+        cx.notify();
+      })
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        openTabMenu(tab, groupKey);
+      })
+      .child(
+        div()
+          .pt(2)
+          .child(
+            appTile(lead?.program, tab.status, t, {
+              showDot: true,
+              dotRing: tab.active ? g.dotRingSelected : g.dotRing,
+              stackPrograms,
+            })
+          )
+      )
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(1)
+          .child(
+            h_flex()
+              .min_w(0)
+              .h(20)
+              .gap(5)
+              .items_center()
+              .child(div().flex_1().min_w(0).text_size(12.5).child(highlightedText(t, tab.title, vm.query, titleColor, titleWeight)))
+              .when(isHovered, (el) => el.child(hoverActions))
+              .when(!isHovered, (el) =>
+                el
+                  .when(!detailed || tab.status === "working", (s) => s.child(statusMark(t, tab.status, false)))
+                  .when(!isTwoLine && Boolean(tab.age), (s) =>
+                    s.child(div().flex_none().text_size(11).text_color(t.dim).opacity(0.85).child(tab.age))
                   )
               )
+          )
+          .when(isTwoLine, (el) =>
+            el.child(
+              h_flex()
+                .min_w(0)
+                .gap(5)
+                .items_center()
+                .child(
+                  div()
+                    .flex_1()
+                    .min_w(0)
+                    .truncate()
+                    .text_size(11.5)
+                    .text_color(t.dim)
+                    .child(ctxText || distinctDetail(tab.title, tab.summary) || "")
+                )
+                .when(Boolean(tab.age), (sub) =>
+                  sub.child(div().flex_none().text_size(11).text_color(t.dim).opacity(0.85).child(tab.age))
+                )
             )
-            .when(Boolean(callout), (el) => el.child(callout))
-        );
-      container = applyDragHandlers(base, null);
-    }
+          )
+          .when(Boolean(callout), (el) => el.child(callout))
+      );
+
+    let container = applyDragHandlers(base);
 
     if (isDropTarget) {
       container = container.child(
         div()
           .absolute()
-          .left(6)
-          .right(6)
+          .left(12)
+          .right(12)
           .h(2)
           .rounded_full()
           .bg(t.accent)
@@ -706,18 +642,20 @@ export class SidebarBody {
           ? t.done
           : null;
 
+    const mark = spaceMark(t, sp, fill);
+
     const head = h_flex()
       .id(`sp-head-${sp.id}`)
       .relative()
-      .mt(6)
-      .mb(2)
-      .h(28)
-      .px(9)
-      .gap(8)
+      .mt(8)
+      .mb(1)
+      .h(22)
+      .px(8)
+      .gap(5)
       .flex_none()
       .items_center()
-      .rounded(8)
-      .text_size(12.5)
+      .rounded(7)
+      .text_size(11.5)
       .hover((s) => s.bg(g.hover))
       .when(sp.offline, (el) => el.opacity(0.54))
       .when(isDragging, (el) => el.opacity(0.4))
@@ -734,7 +672,7 @@ export class SidebarBody {
       .on_mouse_move((e, cx) => {
         if (!this.drag || this.drag.kind !== "space" || this.drag.id === sp.id) return;
         if ((this.drag.machine ?? null) !== (sp.machine ?? null)) return;
-        const after = (e.local_position?.y ?? 0) > 14;
+        const after = (e.local_position?.y ?? 0) > 11;
         if (this.dragOver?.id !== key || this.dragOver?.after !== after) {
           this.dragOver = { id: key, after };
           cx.notify();
@@ -762,26 +700,26 @@ export class SidebarBody {
         cx.stop_propagation();
         openSpaceMenu(sp);
       })
-      .child(spaceMark(t, sp, fill))
-      .child(highlightedText(t, displayName, vm.query, sp.active ? t.foreground : t.muted, true))
+      .when(Boolean(mark), (el) => el.child(mark))
+      .child(highlightedText(t, displayName, vm.query, sp.active ? g.hostText : g.sectionText, "semibold"))
       .when(showHostTag && !host.local, (el) =>
-        el.child(div().flex_initial().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`· ${host.name}`))
+        el.child(div().flex_initial().min_w(0).truncate().text_size(10.5).text_color(t.dim).opacity(0.65).child(`· ${host.name}`))
       )
       .when(!showHostTag && Boolean(sp.gitTail), (el) =>
-        el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(sp.gitTail))
+        el.child(div().flex_1().min_w(0).pl(3).truncate().text_size(10.5).text_color(t.dim).opacity(0.58).child(sp.gitTail))
       )
       .when(showHostTag || !sp.gitTail, (el) => el.child(div().flex_1()))
-      .when(collapsed && Boolean(urgentDot), (el) => el.child(div().size(6.5).rounded_full().flex_none().bg(urgentDot)))
+      .when(collapsed && Boolean(urgentDot), (el) => el.child(div().size(6).rounded_full().flex_none().bg(urgentDot)))
       .when(isHovered && host.online, (el) =>
         el.child(
           h_flex()
             .id(`sp-add-${sp.id}`)
-            .size(20)
+            .size(18)
             .flex_none()
-            .rounded(6)
+            .rounded(5)
             .items_center()
             .justify_center()
-            .text_color(t.dim)
+            .text_color(g.sectionText)
             .hover((s) => s.bg(g.selected).text_color(t.foreground))
             .tooltip(`New tab in ${sp.name}`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -790,10 +728,12 @@ export class SidebarBody {
               cx.stop_propagation();
               run("tab.new", { space: sp.id });
             })
-            .child(chromeIcon("plus", 12.5))
+            .child(ownIcon("plus-circle", 14))
         )
       )
-      .child(chromeIcon(collapsed ? "chevron-right" : "chevron-down", 11).text_color(t.dim))
+      .when(collapsed || isHovered, (el) =>
+        el.child(ownIcon(collapsed ? "chevron-right" : "chevron-down", 12).text_color(g.sectionText))
+      )
       .when(isDropTarget, (el) =>
         el.child(
           div()
@@ -813,7 +753,7 @@ export class SidebarBody {
     const body = tabs.length > 0
       ? v_flex()
           .gap(2)
-          .mb(4)
+          .mb(2)
           .children(tabs.map((tab) =>
             this.renderTabRow(t, g, tab, snap, state, vm, {
               groupKey: key,
@@ -822,9 +762,9 @@ export class SidebarBody {
             })
           ))
       : div()
-          .pl(28)
-          .py(4)
-          .text_size(12)
+          .pl(8)
+          .py(3)
+          .text_size(11.5)
           .text_color(t.dim)
           .child(allPinned ? "All tabs pinned" : "No tabs");
 
@@ -835,17 +775,18 @@ export class SidebarBody {
     const isHovered = this.hoveredHost === host.key;
     return h_flex()
       .id(`host-head-${host.key}`)
-      .mt(10)
+      .mt(12)
       .mb(2)
-      .h(26)
-      .px(9)
+      .h(24)
+      .px(8)
       .gap(7)
       .flex_none()
       .items_center()
-      .rounded(8)
-      .text_size(11.5)
-      .font_medium()
-      .text_color(t.dim)
+      .rounded(7)
+      .text_size(12.5)
+      .font_semibold()
+      .text_color(g.hostText)
+      .when(!host.online, (el) => el.opacity(0.55))
       .hover((s) => s.bg(g.hover))
       .cursor_pointer()
       .on_hover((over, cx) => {
@@ -860,18 +801,19 @@ export class SidebarBody {
         cx.stop_propagation();
         openHostMenu(host);
       })
-      .child(chromeIcon(host.local ? "monitor" : "server", 13.5))
+      .child(ownIcon(host.local ? "laptop" : "globe", 15).text_color(g.hostIcon))
       .child(div().flex_1().min_w(0).truncate().child(host.name))
-      .when(!host.online, (el) => el.child(div().flex_none().text_size(11).child(host.state.replace(/_/g, " "))))
+      .when(!host.online, (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(t.dim).child(host.state.replace(/_/g, " "))))
       .when(host.online && isHovered, (el) =>
         el.child(
           h_flex()
             .id(`host-add-${host.key}`)
             .size(20)
             .flex_none()
-            .rounded(6)
+            .rounded(5)
             .items_center()
             .justify_center()
+            .text_color(g.sectionText)
             .hover((s) => s.bg(g.selected).text_color(t.foreground))
             .tooltip(`New space on ${host.name}`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -879,11 +821,12 @@ export class SidebarBody {
               cx.stop_propagation();
               run("space.new", { machine: host.machine ?? "" });
             })
-            .child(chromeIcon("plus", 12.5))
+            .child(ownIcon("space-new", 16))
         )
       )
-      .child(div().size(6).rounded_full().flex_none().bg(host.online ? t.ansi2 : t.dim))
-      .child(chromeIcon(collapsed ? "chevron-right" : "chevron-down", 11));
+      .when(collapsed || isHovered, (el) =>
+        el.child(ownIcon(collapsed ? "chevron-right" : "chevron-down", 12).text_color(g.sectionText))
+      );
   }
 
   renderDisconnectedDrawer(t, g, state, vm) {
@@ -910,7 +853,7 @@ export class SidebarBody {
           .cursor_pointer()
           .on_click(() => updateState((s) => ({ ...s, discOpen: !s.discOpen })))
           .child(`Disconnected hosts (${vm.disconnectedHosts.length})`)
-          .child(chromeIcon(open ? "chevron-down" : "chevron-right", 11))
+          .child(ownIcon(open ? "chevron-down" : "chevron-right", 12))
       )
       .when(open, (el) =>
         el.child(
@@ -928,7 +871,7 @@ export class SidebarBody {
                 .items_center()
                 .text_size(12)
                 .text_color(t.dim)
-                .child(chromeIcon("server", 13.5))
+                .child(ownIcon("globe", 14))
                 .child(div().flex_1().min_w(0).truncate().child(rec?.error || `${host.name} · ${host.state.replace(/_/g, " ")}`))
                 .child(
                   h_flex()
@@ -1017,9 +960,15 @@ export class SidebarBody {
                 .when(tab.active, (el) => el.bg(g.selected).border_1().border_color(g.selectedBorder))
                 .when(!tab.active, (el) => el.hover((s) => s.bg(g.hover)))
                 .cursor_pointer()
-                .tooltip(`${tab.title} · ${tab.spaceName}`)
+                .tooltip(formatTabTooltip(tab))
                 .on_click(() => selectTab(tab))
-                .child(appTile(tab.leadPane?.program, tab.status, t, { size: 22, radius: 6, showDot: true }))
+                .child(
+                  appTile(tab.leadPane?.program, tab.status, t, {
+                    showDot: true,
+                    dotRing: tab.active ? g.dotRingSelected : g.dotRing,
+                    stackPrograms: secondaryTabPanes(tab).map((p) => p.program),
+                  })
+                )
             )
         );
       }
@@ -1036,7 +985,7 @@ export class SidebarBody {
           .gap(3)
           .py(4)
           .overflow_y_scrollbar()
-          .mode("hover")
+          .mode("scrolling")
           .children(items)
       )
       .child(
@@ -1081,6 +1030,7 @@ export class SidebarBody {
           id: "sec-pinned",
           label: "Pinned",
           count: vm.pinnedTabs.length,
+          icon: ownIcon("star-fill", 11.5).text_color(g.sectionText),
           first: true,
           collapsed,
           searching: vm.searching,
@@ -1090,7 +1040,7 @@ export class SidebarBody {
       );
       if (!collapsed) {
         for (const tab of vm.pinnedTabs) {
-          rows.push(this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: true, draggable: true }));
+          rows.push(this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: vm.detailed, draggable: true }));
         }
       }
     }
@@ -1158,7 +1108,7 @@ export class SidebarBody {
     return v_flex()
       .size_full()
       .min_h(0)
-      .text_size(13)
+      .text_size(12.5)
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelDrag(cx);
       })
@@ -1168,11 +1118,12 @@ export class SidebarBody {
         el.child(
           v_flex()
             .flex_none()
-            .px(10)
+            .pl(8)
+            .pr(14)
             .pb(6)
             .border_b(1)
             .border_color(g.hairline)
-            .child(div().px(9).pb(3).text_size(11).font_medium().text_color(t.dim).child("Open tab (outside filter)"))
+            .child(div().px(8).pb(3).text_size(11).font_semibold().text_color(g.sectionText).child("Open tab (outside filter)"))
             .child(this.renderTabRow(t, g, vm.outsideFilterTab, snap, state, vm, { groupKey: "outside", showContext: true, draggable: false }))
         )
       )
@@ -1181,11 +1132,12 @@ export class SidebarBody {
           .id("ss-scroll-list")
           .flex_1()
           .min_h(0)
-          .px(10)
+          .pl(8)
+          .pr(14)
           .pb(10)
           .gap(2)
           .overflow_y_scrollbar()
-          .mode("hover")
+          .mode("scrolling")
           .track_scroll(this.scroll)
           .on_mouse_up("left", (_e, cx) => this.cancelDrag(cx))
           .children(rows)

@@ -3,14 +3,18 @@
   "type": "row",
   "title": "Session Sidebar",
   "preview": "layouts/session-sidebar.svg",
+  "theme": {
+    "dark": "rex-dark",
+    "light": "rex-light"
+  },
   "window_blur": true,
-  "ui_font": ".AppleSystemUIFont",
-  "font": ".AppleSystemUIFontMonospaced",
+  "ui_font": ".SystemUIFont",
+  "font": ".SF NS Mono",
   "font_size": 13,
   "font_weight": 400,
   "terminal_line_height": 1.15,
   "terminal_padding": [10, 14],
-  "terminal_opacity": 0.86,
+  "terminal_opacity": 0.90,
   "colors": {
     "canvas": "#00000000"
   },
@@ -18,44 +22,27 @@
     "window_style": {
       "kind": "choice",
       "label": "Window surface",
-      "description": "Frosted macOS glass or opaque theme surfaces.",
+      "description": "Frosted Rex macOS glass or opaque surfaces (follows Light/Dark appearance automatically).",
       "default": "glass",
       "choices": [
-        { "value": "glass", "label": "Frosted dark" },
-        { "value": "glass_light", "label": "Frosted light" },
-        { "value": "solid", "label": "Follow theme" }
+        { "value": "glass", "label": "Frosted (Rex)" },
+        { "value": "solid", "label": "Opaque" }
       ],
       "set": {
         "glass": {
-          "root": { "background": "#0f141bb2", "terminal_opacity": 0.86 },
+          "root": { "background": "chrome", "terminal_opacity": 0.90 },
           "main": {
             "content": {
               "pane": {
-                "background": "#0d1117d6",
-                "border": { "width": 1, "color": "#ffffff16" },
-                "focus": { "width": 1, "color": "#ffffff32" }
+                "background": "surface",
+                "border": { "width": 1, "color": "border" },
+                "focus": { "width": 1, "color": "ring" }
               }
             }
           },
           "panel": {
-            "background": "#0d1117d6",
-            "border": { "width": 1, "color": "#ffffff16" }
-          }
-        },
-        "glass_light": {
-          "root": { "background": "#f2f4f7b8", "terminal_opacity": 0.90 },
-          "main": {
-            "content": {
-              "pane": {
-                "background": "#ffffffdc",
-                "border": { "width": 1, "color": "#00000014" },
-                "focus": { "width": 1, "color": "#0000002c" }
-              }
-            }
-          },
-          "panel": {
-            "background": "#ffffffdc",
-            "border": { "width": 1, "color": "#00000014" }
+            "background": "surface",
+            "border": { "width": 1, "color": "border" }
           }
         },
         "solid": {
@@ -133,12 +120,12 @@
   },
   "titlebar": "none",
   "traffic_lights": [14, 16],
-  "background": "#0f141bb2",
+  "background": "chrome",
   "children": [
     {
       "id": "sidebar",
       "type": "column",
-      "size": { "px": 284 },
+      "size": { "px": 264 },
       "min": 44,
       "max": 480,
       "resizable": false,
@@ -146,7 +133,7 @@
         {
           "id": "sidebar-top",
           "type": "block",
-          "size": { "px": 46 },
+          "size": { "px": 40 },
           "window_drag": true,
           "content": {
             "mod": "session-sidebar",
@@ -213,9 +200,9 @@
                     "pane": {
                       "gap": 8,
                       "radius": 12,
-                      "background": "#0d1117d6",
-                      "border": { "width": 1, "color": "#ffffff16" },
-                      "focus": { "width": 1, "color": "#ffffff32" },
+                      "background": "surface",
+                      "border": { "width": 1, "color": "border" },
+                      "focus": { "width": 1, "color": "ring" },
                       "focus_lone": false,
                       "veil": 0.18,
                       "lone": true,
@@ -234,9 +221,9 @@
                   "size": { "px": 368 },
                   "min": 280,
                   "max": 900,
-                  "background": "#0d1117d6",
+                  "background": "surface",
                   "radius": 12,
-                  "border": { "width": 1, "color": "#ffffff16" },
+                  "border": { "width": 1, "color": "border" },
                   "children": [
                     {
                       "id": "panel-body",

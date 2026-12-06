@@ -131,12 +131,8 @@ export function collectSnapshot({ gitByKey = {}, coreMachines = [], spaceColors 
   });
 }
 
-export function selectTab(tab, paneId = null) {
+export function selectTab(tab) {
   if (!tab || tab.offline) return;
-  if (paneId) {
-    run("pane.focus", { pane: paneId });
-    return;
-  }
   run("tab.select", { id: tab.id });
 }
 
@@ -291,29 +287,29 @@ export async function fetchCoreMachines() {
   }
 }
 
-export function openViewMenu(at = { x: 162, y: 46 }) {
+export function openViewMenu(at = { x: 162, y: 42 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
     width: 452,
-    height: 324,
+    height: 282,
     at,
     props: { overlayView: "view", tab: "group" },
   });
 }
 
-export function openStatusFilterMenu(at = { x: 204, y: 46 }) {
+export function openStatusFilterMenu(at = { x: 204, y: 42 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
     width: 234,
-    height: 286,
+    height: 272,
     at,
     props: { overlayView: "status" },
   });
 }
 
-export function openInboxPopover(at = { x: 238, y: 46 }) {
+export function openInboxPopover(at = { x: 238, y: 42 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
@@ -371,5 +367,15 @@ export function openMachinesMenu() {
     width: 224,
     height: 320,
     props: { overlayView: "menu", menu: "machines" },
+  });
+}
+
+export function openTopbarMenu() {
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 224,
+    height: 112,
+    props: { overlayView: "menu", menu: "topbar" },
   });
 }

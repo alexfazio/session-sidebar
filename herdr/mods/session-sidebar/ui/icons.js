@@ -1,6 +1,6 @@
-// Native Herdr icons, Rex-style rounded colored app icon tiles, glass palette, status marks, and search highlights.
+// Native Herdr icons, Rex-style gradient squircle app icon tiles, glass palette, status marks, and search highlights.
 
-import { div, image, svg } from "gpui-kit";
+import { Background, PathBuilder, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layoutOptions } from "herdr";
 import { DEFAULT_COLOR, EMOJI_RE, PALETTE } from "../lib/model.js";
@@ -8,20 +8,65 @@ import { splitHighlightSegments } from "../lib/view_model.js";
 
 const STRONG_BY_TOKEN = Object.fromEntries(PALETTE.map(([token, _label, strong]) => [token, strong]));
 
-// Vibrant macOS-style tile overrides for core agents/tools whose built-in Herdr tile is neutral dark grey.
+// Rex-matched macOS gradient squircle tiles for core agents and shells.
 const TILE_OVERRIDES = {
-  omp: { tile: "#b445f2", color: "#ffffff", border: "#ffffff30" },
-  pi: { tile: "#a944ec", color: "#ffffff", border: "#ffffff30" },
-  antigravity: { tile: "#eff2f7", color: "#151922", border: "#ffffff44" },
-  claude: { tile: "#2c201b", color: "#d97757", border: "#d9775742" },
-  codex: { tile: "#ffffff", color: "#141820", border: "#ffffff38" },
-  cursor: { tile: "#1d222c", color: "#f0f4f8", border: "#ffffff26" },
-  shell: { tile: "#262d38", color: "#dce3ec", border: "#ffffff1e" },
+  omp: { from: "#f242d8", to: "#726cff", angle: 135, color: "#ffffff", border: "#ffffff38" },
+  pi: { from: "#f242d8", to: "#726cff", angle: 135, color: "#ffffff", border: "#ffffff38" },
+  antigravity: { from: "#ffffff", to: "#dce3ee", angle: 150, color: "#151922", border: "#ffffff50" },
+  claude: { from: "#3e2c24", to: "#221814", angle: 150, color: "#e07f5c", border: "#e07f5c45" },
+  codex: { from: "#ffffff", to: "#dfe5f0", angle: 150, color: "#141820", border: "#ffffff44" },
+  cursor: { from: "#353d4a", to: "#1b2029", angle: 150, color: "#f0f4f8", border: "#ffffff2c" },
+  shell: { from: "#4b515a", to: "#242830", angle: 165, color: "#66c884", border: "#ffffff28" },
 };
 
-function parseHexRgb(hex) {
+const SQUIRCLE_CACHE = new Map();
+
+function squirclePath(w, h, r) {
+  const key = `${w}x${h}r${r}`;
+  let cached = SQUIRCLE_CACHE.get(key);
+  if (cached) return cached;
+  const rad = Math.min(r, w / 2, h / 2);
+  const c = rad * (1 - 0.58);
+  cached = PathBuilder.fill()
+    .move_to(rad, 0)
+    .line_to(w - rad, 0)
+    .cubic_bezier_to(w, rad, w - c, 0, w, c)
+    .line_to(w, h - rad)
+    .cubic_bezier_to(w - rad, h, w, h - c, w - c, h)
+    .line_to(rad, h)
+    .cubic_bezier_to(0, h - rad, c, h, 0, h - c)
+    .line_to(0, rad)
+    .cubic_bezier_to(rad, 0, 0, c, c, 0)
+    .close()
+    .build();
+  SQUIRCLE_CACHE.set(key, cached);
+  return cached;
+}
+
+function parseHexBytes(hex) {
   if (typeof hex !== "string" || !/^#[0-9a-f]{6}/i.test(hex)) return null;
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+function toHex(r, g, b) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function mixHex(a, b, t) {
+  const pa = parseHexBytes(a);
+  const pb = parseHexBytes(b);
+  if (!pa || !pb) return a;
+  return toHex(
+    pa[0] + (pb[0] - pa[0]) * t,
+    pa[1] + (pb[1] - pa[1]) * t,
+    pa[2] + (pb[2] - pa[2]) * t
+  );
+}
+
+function parseHexRgb(hex) {
+  const bytes = parseHexBytes(hex);
+  return bytes ? bytes.map((v) => v / 255) : null;
 }
 
 function luminance(hex) {
@@ -35,46 +80,70 @@ export function isDarkTheme(t) {
   return luminance(t?.background ?? "#0d1117") < 0.35;
 }
 
-// Translucent Apple-native vibrancy surface tokens that adapt cleanly to both dark and light themes.
+// Translucent Rex-matched Apple vibrancy surface tokens for both Rex Dark and Rex Light themes.
 export function glassPalette(t) {
   const dark = isDarkTheme(t);
   if (dark) {
     return {
       dark: true,
-      hover: "#ffffff0f",
-      selected: "#ffffff1a",
-      selectedBorder: "#ffffff1e",
-      pillActive: "#ffffff22",
-      pillActiveBorder: "#ffffff28",
-      cardBg: "#ffffff0b",
-      cardBorder: "#ffffff14",
+      hover: "#ffffff0d",
+      selected: "#ffffff19",
+      selectedBorder: "#ffffff26",
+      pillActive: "#ffffff20",
+      pillActiveBorder: "#ffffff2c",
+      cardBg: "#ffffff0c",
+      cardBorder: "#ffffff18",
       insetBg: "#ffffff0c",
       insetBorder: "#ffffff14",
+      insetSelectedBg: "#00000028",
+      insetSelectedBorder: "#ffffff18",
       inputBg: "#ffffff0b",
-      inputBorder: "#ffffff14",
+      inputBorder: "#ffffff16",
       inputFocusBg: "#ffffff12",
-      hairline: "#ffffff12",
-      tileBorder: "#ffffff22",
-      dotRing: "#131820",
+      hairline: "#ffffff14",
+      tileBorder: "#ffffff26",
+      stackBorder: "#ffffff3c",
+      stackShellBg: "#525e72",
+      dotRing: "#26292c",
+      dotRingSelected: "#393d41",
+      eyeDot: "#56a8fe",
+      chromeIcon: "#b5bcc7",
+      hostText: "#b8bfc9",
+      hostIcon: "#9da4af",
+      sectionText: "#8f959f",
+      tabText: "#c6ccd4",
+      tabTextStrong: "#eff2f6",
     };
   }
   return {
     dark: false,
     hover: "#0000000b",
-    selected: "#00000012",
-    selectedBorder: "#00000016",
-    pillActive: "#00000018",
-    pillActiveBorder: "#0000001c",
+    selected: "#00000014",
+    selectedBorder: "#0000001c",
+    pillActive: "#00000016",
+    pillActiveBorder: "#00000020",
     cardBg: "#00000008",
-    cardBorder: "#00000012",
-    insetBg: "#00000009",
+    cardBorder: "#00000014",
+    insetBg: "#0000000b",
     insetBorder: "#00000012",
-    inputBg: "#00000008",
-    inputBorder: "#00000012",
+    insetSelectedBg: "#0000000b",
+    insetSelectedBorder: "#00000016",
+    inputBg: "#00000009",
+    inputBorder: "#00000014",
     inputFocusBg: "#ffffffd8",
-    hairline: "#00000012",
+    hairline: "#00000014",
     tileBorder: "#00000018",
-    dotRing: "#f2f3f5",
+    stackBorder: "#00000024",
+    stackShellBg: "#9ca6b5",
+    dotRing: "#e2e4e8",
+    dotRingSelected: "#cfd2d8",
+    eyeDot: "#007aff",
+    chromeIcon: "#4c525c",
+    hostText: "#3b4048",
+    hostIcon: "#666d78",
+    sectionText: "#6e747e",
+    tabText: "#2c3138",
+    tabTextStrong: "#14171c",
   };
 }
 
@@ -93,15 +162,51 @@ export function appIcon(program, size, t) {
     : image(program.icon).w(size).h(size).flex_none();
 }
 
-// Rex-style rounded-square colored app icon tile with optional corner status badge.
-export function appTile(program, status, t, { size = 22, radius = 6, showDot = true, dotRing = null } = {}) {
-  const g = glassPalette(t);
+function resolveTileStyle(program, g) {
   const key = program?.key ?? "";
-  const override = TILE_OVERRIDES[key] ?? null;
-  const tileBg = override?.tile ?? program?.tile ?? (g.dark ? "#262c36" : "#dde2ea");
-  const glyphColor = override?.color ?? program?.color ?? "#ffffff";
-  const borderCol = override?.border ?? g.tileBorder;
-  const glyphSize = Math.round(size * 0.6);
+  const isShell = Boolean(program?.shell) || key === "shell" || key === "zsh" || key === "bash" || key === "fish";
+  const override = TILE_OVERRIDES[key] ?? (isShell ? TILE_OVERRIDES.shell : null);
+  if (override) {
+    return {
+      from: override.from,
+      to: override.to,
+      angle: override.angle,
+      glyphColor: override.color,
+      borderCol: override.border,
+    };
+  }
+  const base = program?.tile ?? (g.dark ? "#383f4c" : "#dde2ea");
+  const from = mixHex(base, "#ffffff", 0.16);
+  const to = mixHex(base, "#000000", 0.18);
+  return {
+    from,
+    to,
+    angle: 145,
+    glyphColor: program?.color ?? (luminance(base) > 0.45 ? "#151922" : "#ffffff"),
+    borderCol: g.tileBorder,
+  };
+}
+
+function resolveStackTone(program, g, depth) {
+  const style = resolveTileStyle(program, g);
+  const anchor = g.dark ? "#1b2029" : "#b8c0cc";
+  const soften = depth === 0 ? 0.42 : 0.62;
+  let bg = mixHex(style.from, anchor, soften);
+  if (g.dark && luminance(bg) < 0.04) bg = mixHex(g.stackShellBg, anchor, depth === 0 ? 0.25 : 0.45);
+  return bg;
+}
+
+// Rex-style landscape gradient squircle app icon tile (20x16) with optional stacked window layers
+// for multi-pane tabs and a top-right corner status dot.
+export function appTile(
+  program,
+  status,
+  t,
+  { width = 20, height = 16, radius = 5, showDot = true, dotRing = null, stackPrograms = [] } = {}
+) {
+  const g = glassPalette(t);
+  const { from, to, angle, glyphColor, borderCol } = resolveTileStyle(program, g);
+  const glyphSize = Math.round(height * 0.66);
 
   const glyphEl = program?.icon
     ? (program.tint
@@ -119,30 +224,96 @@ export function appTile(program, status, t, { size = 22, radius = 6, showDot = t
             : null)
     : null;
 
-  return h_flex()
+  const canPaintGradient = typeof window !== "undefined" && typeof window.paint_path === "function";
+
+  let frontTile = h_flex()
     .relative()
-    .size(size)
+    .w(width)
+    .h(height)
     .flex_none()
     .rounded(radius)
-    .border_1()
-    .border_color(borderCol)
-    .bg(tileBg)
+    .shadow_xs()
     .items_center()
-    .justify_center()
-    .child(glyphEl)
-    .when(Boolean(dotColor), (el) =>
-      el.child(
-        div()
-          .absolute()
-          .top(-2)
-          .right(-2)
-          .size(8)
-          .rounded_full()
-          .border(1.5)
-          .border_color(dotRing ?? g.dotRing)
-          .bg(dotColor)
-      )
+    .justify_center();
+
+  if (canPaintGradient) {
+    frontTile = frontTile.child(
+      window
+        .paint_path(squirclePath(width, height, radius), Background.linear_gradient(angle, from, to))
+        .absolute()
+        .top(0)
+        .left(0)
+        .w(width)
+        .h(height)
     );
+  } else {
+    frontTile = frontTile.bg(from);
+  }
+
+  frontTile = frontTile
+    .child(
+      div()
+        .absolute()
+        .inset_0()
+        .rounded(radius)
+        .border_1()
+        .border_color(borderCol)
+    )
+    .child(glyphEl);
+
+  const stack = Array.isArray(stackPrograms) ? stackPrograms : [];
+  const hasStack = stack.length > 0;
+  const hasThird = stack.length >= 2;
+
+  let root = div().relative().w(width).h(height).flex_none();
+
+  if (hasThird) {
+    root = root.child(
+      div()
+        .absolute()
+        .top(-4)
+        .left(3)
+        .w(Math.max(8, width - 6))
+        .h(5.5)
+        .rounded_t(Math.max(2.5, radius - 2))
+        .border_1()
+        .border_color(g.stackBorder)
+        .bg(resolveStackTone(stack[1], g, 1))
+        .opacity(0.62)
+    );
+  }
+
+  if (hasStack) {
+    root = root.child(
+      div()
+        .absolute()
+        .top(-2)
+        .left(1.5)
+        .w(Math.max(10, width - 3))
+        .h(6.5)
+        .rounded_t(Math.max(3, radius - 1))
+        .border_1()
+        .border_color(g.stackBorder)
+        .bg(resolveStackTone(stack[0], g, 0))
+        .opacity(0.84)
+    );
+  }
+
+  root = root.child(frontTile.absolute().inset_0());
+
+  return root.when(Boolean(dotColor), (el) =>
+    el.child(
+      div()
+        .absolute()
+        .top(-2)
+        .right(-2)
+        .size(7)
+        .rounded_full()
+        .border(1.5)
+        .border_color(dotRing ?? g.dotRing)
+        .bg(dotColor)
+    )
+  );
 }
 
 export function lettersOn() {
@@ -175,15 +346,18 @@ export function letterMark(name, fill, size = 18, textSize = 10.5) {
     .child(glyph);
 }
 
-export function spaceMark(t, space, fill) {
+export function spaceMark(_t, space, fill) {
   const emoji = EMOJI_RE.exec(space.name ?? "")?.[0];
   if (lettersOn()) return letterMark(space.name, fill, 18, 10.5);
-  return h_flex()
-    .w(14)
-    .flex_none()
-    .items_center()
-    .justify_center()
-    .child(emoji ? div().text_size(13).child(emoji) : div().size(8).rounded_full().bg(fill));
+  if (emoji) {
+    return h_flex()
+      .w(15)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .child(div().text_size(13).child(emoji));
+  }
+  return null;
 }
 
 // Rex-style subtle 6px colored dot beside Activity section titles (e.g. "Needs you •").
@@ -293,27 +467,36 @@ export function statusColor(t, status) {
   return t.muted;
 }
 
-export function highlightedText(t, text, query, color, bold = false) {
+export function highlightedText(t, text, query, color, weight = false) {
+  const applyWeight = (el) => (
+    weight === "semibold"
+      ? el.font_semibold()
+      : weight
+        ? el.font_medium()
+        : el
+  );
   const segs = splitHighlightSegments(text, query);
   if (segs.length === 1 && !segs[0].match) {
-    return div()
-      .min_w(0)
-      .truncate()
-      .text_color(color)
-      .when(bold, (el) => el.font_medium())
-      .child(segs[0].text);
+    return applyWeight(
+      div()
+        .min_w(0)
+        .truncate()
+        .text_color(color)
+        .child(segs[0].text)
+    );
   }
-  return h_flex()
-    .min_w(0)
-    .overflow_hidden()
-    .items_center()
-    .text_color(color)
-    .when(bold, (el) => el.font_medium())
-    .children(segs.map((seg) => (
-      seg.match
-        ? div().flex_none().px(1.5).rounded(4).bg((t.working ?? t.accent) + "42").child(seg.text)
-        : div().flex_initial().min_w(0).truncate().child(seg.text)
-    )));
+  return applyWeight(
+    h_flex()
+      .min_w(0)
+      .overflow_hidden()
+      .items_center()
+      .text_color(color)
+      .children(segs.map((seg) => (
+        seg.match
+          ? div().flex_none().px(1.5).rounded(4).bg((t.working ?? t.accent) + "42").child(seg.text)
+          : div().flex_initial().min_w(0).truncate().child(seg.text)
+      )))
+  );
 }
 
 export function formatShortcut(keysText, mac) {

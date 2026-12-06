@@ -20,6 +20,7 @@ import {
   collapseOtherSpaces,
   pushClosedTab,
   popClosedTab,
+  toggleTopbarItem,
 } from "../../herdr/mods/session-sidebar/lib/state.js";
 
 test("setGroupingMode and toggleActivityMode unify Group by: Status with Activity Eye", () => {
@@ -62,10 +63,30 @@ test("normalizeState fills defaults and drops malformed values", () => {
   assert.equal(s.groupBy, DEFAULT_STATE.groupBy);
   assert.equal(s.sortBy, "name");
   assert.equal(s.activity, true);
+  assert.equal(s.showFilterBtn, true);
+  assert.equal(s.showActivityBtn, true);
+  assert.equal(s.showInboxBtn, false);
   assert.deepEqual(s.hostsFilter, ["local"]);
   assert.deepEqual(s.statusFilter, ["blocked"]);
   assert.deepEqual(s.pinnedTabIds, ["t1", "t2"]);
   assert.deepEqual(s.collapsed, ["space:s1"]);
+});
+
+test("toggleTopbarItem toggles toolbar visibility flags with Inbox off by default", () => {
+  let s = normalizeState(null);
+  assert.equal(s.showFilterBtn, true);
+  assert.equal(s.showActivityBtn, true);
+  assert.equal(s.showInboxBtn, false);
+
+  s = toggleTopbarItem(s, "showInboxBtn");
+  assert.equal(s.showInboxBtn, true);
+
+  s = toggleTopbarItem(s, "showFilterBtn");
+  assert.equal(s.showFilterBtn, false);
+
+  // Unknown key is a safe no-op
+  const same = toggleTopbarItem(s, "unknownKey");
+  assert.deepEqual(same, s);
 });
 
 test("host and status filters enforce at-least-one selected invariant", () => {

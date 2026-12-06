@@ -20,7 +20,14 @@ import {
   spaces,
   window,
 } from "herdr";
-import { DEFAULT_COLOR, LOCAL_HOST_KEY, LOCAL_HOST_LABEL, PALETTE } from "../lib/model.js";
+import {
+  DEFAULT_COLOR,
+  LOCAL_HOST_KEY,
+  LOCAL_HOST_LABEL,
+  PALETTE,
+  formatTabTooltip,
+  secondaryTabPanes,
+} from "../lib/model.js";
 import {
   GROUP_MODES,
   SORT_MODES,
@@ -36,6 +43,7 @@ import {
   toggleCollapseAllSpaces,
   toggleHostFilter,
   toggleStatusFilter,
+  toggleTopbarItem,
 } from "../lib/state.js";
 import { buildViewModel, computeSpaceMoveIndex, computeTabMoveIndex } from "../lib/view_model.js";
 import {
@@ -113,7 +121,7 @@ function menuRow(t, id, { icon, label, value, hint, checked, active, danger, dis
   if (value) row = row.child(div().flex_initial().min_w(0).max_w(96).truncate().text_size(11.5).text_color(metaColor).child(value));
   if (hint) row = row.child(div().flex_none().text_size(11).text_color(metaColor).child(hint));
   if (checked) row = row.child(chromeIcon("check", 14).text_color(t.foreground));
-  if (chevron) row = row.child(chromeIcon("chevron-right", 12).text_color(metaColor));
+  if (chevron) row = row.child(ownIcon("chevron-right", 12).text_color(metaColor));
   return row;
 }
 
@@ -219,7 +227,7 @@ export class SidebarOverlay {
       }))
       .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
       .child(menuRow(t, "vf-hosts", {
-        icon: chromeIcon("server", 14),
+        icon: ownIcon("globe", 14),
         label: "Hosts",
         value: hostVal,
         active: this.viewTab === "hosts",
@@ -240,7 +248,7 @@ export class SidebarOverlay {
       }))
       .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
       .child(menuRow(t, "vf-collapse", {
-        icon: chromeIcon(allCollapsed ? "chevron-down" : "chevron-right", 14),
+        icon: ownIcon(allCollapsed ? "chevron-down" : "chevron-right", 14),
         label: allCollapsed ? "Expand all" : "Collapse all",
         disabled: spaceIds.length === 0,
         onClick: () => {
@@ -249,7 +257,7 @@ export class SidebarOverlay {
         },
       }))
       .child(menuRow(t, "vf-new-space", {
-        icon: chromeIcon("plus", 14),
+        icon: ownIcon("space-new", 15),
         label: "New space",
         onClick: () => {
           closeSelf();
@@ -327,7 +335,7 @@ export class SidebarOverlay {
       rightItems = this.buildStatusRows(t, activeStatuses);
     }
 
-    const needsScroll = rightItems.length > 9;
+    const needsScroll = rightItems.length > 8;
     const rightCol = v_flex()
       .id("vf-right")
       .flex_1()
@@ -335,14 +343,14 @@ export class SidebarOverlay {
       .h_full()
       .p(5)
       .gap(1)
-      .when(needsScroll, (el) => el.overflow_y_scrollbar().mode("hover"))
+      .when(needsScroll, (el) => el.overflow_y_scrollbar().mode("scrolling"))
       .children(rightItems);
 
     return h_flex()
       .id("ss-view-popover")
       .track_focus(this.focus)
       .w_full()
-      .h(312)
+      .h(280)
       .items_stretch()
       .bg(t.popover)
       .on_key_down((e, cx) => {
@@ -451,9 +459,10 @@ export class SidebarOverlay {
             .id("ss-inbox-scroll")
             .flex_1()
             .min_h(0)
+            .pr(6)
             .gap(2)
             .overflow_y_scrollbar()
-            .mode("hover")
+            .mode("scrolling")
             .children(list.map((tab) => {
               const g = glassPalette(t);
               const ctx = tab.machine ? `${tab.spaceName} · ${tab.hostName}` : tab.spaceName;
@@ -471,11 +480,21 @@ export class SidebarOverlay {
                 .items_start()
                 .hover((s) => s.bg(g.hover))
                 .cursor_pointer()
+                .tooltip(formatTabTooltip(tab))
                 .on_click(() => {
                   closeSelf();
                   selectTab(tab);
                 })
-                .child(div().pt(1).child(appTile(tab.leadPane?.program, tab.status, t, { size: 22, radius: 6, showDot: true })))
+                .child(
+                  div()
+                    .pt(2)
+                    .child(
+                      appTile(tab.leadPane?.program, tab.status, t, {
+                        showDot: true,
+                        stackPrograms: secondaryTabPanes(tab).map((p) => p.program),
+                      })
+                    )
+                )
                 .child(
                   v_flex()
                     .flex_1()
@@ -688,8 +707,8 @@ export class SidebarOverlay {
       const host = snap.hostsByKey.get(this.options.hostKey);
       if (!host) { closeSelf(); return div(); }
       items = [
-        { label: "New space", icon: chromeIcon("plus", 14), disabled: !host.online, action: () => run("space.new", { machine: host.machine ?? "" }) },
-        ...(!host.local ? [{ label: "Manage machines", icon: chromeIcon("settings", 14), action: () => run("app.settings", { section: "machines" }) }] : []),
+        { label: "New space", icon: ownIcon("space-new", 15), disabled: !host.online, action: () => run("space.new", { machine: host.machine ?? "" }) },
+        ...(!host.local ? [{ label: "Manage machines", icon: ownIcon("gear", 14), action: () => run("app.settings", { section: "machines" }) }] : []),
       ];
     } else if (kind === "pinned") {
       items = [
@@ -700,7 +719,7 @@ export class SidebarOverlay {
       items = [
         ...snap.hosts.map((h) => ({
           label: h.online ? h.name : `${h.name} (${h.state})`,
-          icon: chromeIcon(h.local ? "monitor" : "server", 14),
+          icon: ownIcon(h.local ? "laptop" : "globe", 14),
           checked: (h.machine ?? null) === activeMachine,
           action: () => {
             const first = spaces().find((s) => (s.machine ?? null) === (h.machine ?? null));
@@ -710,7 +729,31 @@ export class SidebarOverlay {
         })),
         null,
         { label: "Add machine", icon: chromeIcon("plus", 14), action: () => run("mod.open", { name: "machine-add" }) },
-        { label: "Manage machines", icon: chromeIcon("settings", 14), action: () => run("app.settings", { section: "machines" }) },
+        { label: "Manage machines", icon: ownIcon("gear", 14), action: () => run("app.settings", { section: "machines" }) },
+      ];
+    } else if (kind === "topbar") {
+      items = [
+        {
+          label: "View & filter",
+          icon: ownIcon("filter", 14),
+          checked: state.showFilterBtn,
+          keepOpen: true,
+          action: (_e, cx) => { updateState((s) => toggleTopbarItem(s, "showFilterBtn")); cx.notify(); },
+        },
+        {
+          label: "Activity view",
+          icon: ownIcon("eye", 14),
+          checked: state.showActivityBtn,
+          keepOpen: true,
+          action: (_e, cx) => { updateState((s) => toggleTopbarItem(s, "showActivityBtn")); cx.notify(); },
+        },
+        {
+          label: "Notifications (Inbox)",
+          icon: ownIcon("bell", 14),
+          checked: state.showInboxBtn,
+          keepOpen: true,
+          action: (_e, cx) => { updateState((s) => toggleTopbarItem(s, "showInboxBtn")); cx.notify(); },
+        },
       ];
     }
 

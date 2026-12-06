@@ -82,6 +82,28 @@ export function shortCwd(cwd, homeDir = "") {
   return cwd;
 }
 
+export function secondaryTabPanes(tab) {
+  const list = Array.isArray(tab?.panes) ? tab.panes : [];
+  if (list.length <= 1) return [];
+  const leadId = tab?.leadPane?.id ?? null;
+  if (leadId !== null) {
+    const rest = list.filter((p) => p.id !== leadId);
+    if (rest.length < list.length) return rest;
+  }
+  return list.slice(1);
+}
+
+export function formatTabTooltip(tab) {
+  if (!tab) return "";
+  const base = [tab.spaceName, tab.title, tab.machine].filter(Boolean).join(" · ");
+  const list = Array.isArray(tab.panes) ? tab.panes : [];
+  if (list.length <= 1) return base;
+  const names = list.map((p) => p.title || p.program?.name || "terminal").filter(Boolean);
+  return names.length
+    ? `${base} · ${list.length} panes: ${names.join(", ")}`
+    : `${base} · ${list.length} panes`;
+}
+
 function statusRank(st) {
   return STATUS_META[st]?.rank ?? 0;
 }

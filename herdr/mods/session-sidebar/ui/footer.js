@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { run, spaces, updates } from "herdr";
 import { LOCAL_HOST_LABEL } from "../lib/model.js";
 import { openMachinesMenu } from "./actions.js";
-import { chromeIcon, glassPalette } from "./icons.js";
+import { glassPalette, ownIcon } from "./icons.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 
 function footerIconBtn(t, g, id, glyph, label, onClick) {
@@ -17,13 +17,13 @@ function footerIconBtn(t, g, id, glyph, label, onClick) {
     .items_center()
     .justify_center()
     .rounded(8)
-    .text_color(t.muted)
+    .text_color(g.chromeIcon)
     .hover((s) => s.bg(g.hover).text_color(t.foreground))
     .cursor_pointer()
     .tooltip(label)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click(onClick)
-    .child(chromeIcon(glyph, 15.5));
+    .child(ownIcon(glyph, 17));
 }
 
 export function renderFooter(t, narrow) {
@@ -32,7 +32,7 @@ export function renderFooter(t, narrow) {
   const label = activeMachine ?? LOCAL_HOST_LABEL;
   const hasUpdate = Boolean(updates()?.app?.ready);
 
-  const settingsBtn = footerIconBtn(t, g, "ss-settings", "settings", "Settings", () => run("app.settings"))
+  const settingsBtn = footerIconBtn(t, g, "ss-settings", "gear", "Settings", () => run("app.settings"))
     .when(hasUpdate, (el) =>
       el.child(div().absolute().top(3).right(3).size(5.5).rounded_full().bg(t.accent))
     );
@@ -46,7 +46,7 @@ export function renderFooter(t, narrow) {
       .justify_center()
       .border_t(1)
       .border_color(g.hairline)
-      .child(footerIconBtn(t, g, "ss-rail-expand-foot", "sidebar", "Expand sidebar", toggleSidebar).w(26))
+      .child(footerIconBtn(t, g, "ss-rail-expand-foot", "sidebar-left", "Expand sidebar", toggleSidebar).w(26))
       .child(settingsBtn.w(26));
   }
 
@@ -72,9 +72,9 @@ export function renderFooter(t, narrow) {
         .hover((s) => s.bg(g.hover).text_color(t.foreground))
         .cursor_pointer()
         .on_click(() => openMachinesMenu())
-        .child(chromeIcon(activeMachine ? "server" : "monitor", 14.5))
+        .child(ownIcon(activeMachine ? "globe" : "laptop", 15))
         .child(div().min_w(0).truncate().child(label))
-        .child(chromeIcon("chevron-down", 11.5).text_color(t.dim))
+        .child(ownIcon("chevron-down", 12).text_color(t.dim))
     )
     .child(settingsBtn);
 }

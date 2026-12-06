@@ -7,6 +7,8 @@ import {
   cleanAgentTitle,
   formatAge,
   formatGitTail,
+  formatTabTooltip,
+  secondaryTabPanes,
   updateHostCache,
 } from "../../herdr/mods/session-sidebar/lib/model.js";
 import { normalizeState, markTabSeenInState } from "../../herdr/mods/session-sidebar/lib/state.js";
@@ -112,16 +114,41 @@ test("buildSnapshot normalizes multi-pane tabs, error -> failed status, seen cle
   assert.equal(splitTab.status, "blocked");
   assert.equal(splitTab.summary, "Waiting for schema approval");
   assert.equal(splitTab.agentPinned, true);
+  assert.deepEqual(secondaryTabPanes(splitTab).map((p) => p.id), ["p2"]);
+  assert.equal(
+    formatTabTooltip(splitTab),
+    "paradigma · Approve migration · 2 panes: Approve migration, logs"
+  );
 
   // Raw terminal status "error" becomes distinct "failed" status
   const errTab = snap.tabsById.get("tab-err");
   assert.equal(errTab.status, "failed");
   assert.equal(errTab.summary, "exit code 101");
+  assert.deepEqual(secondaryTabPanes(errTab), []);
+  assert.equal(formatTabTooltip(errTab), "paradigma · ABI check");
 
   // Seen "done" tab displays as "idle" while keeping rawStatus "done"
   const doneTab = snap.tabsById.get("tab-done");
   assert.equal(doneTab.rawStatus, "done");
   assert.equal(doneTab.status, "idle");
+
+  // 3-pane remote tab excludes leadPane by id and includes host + all pane names in tooltip
+  const tripleTab = {
+    spaceName: "fw-repos",
+    title: "FLY-3897",
+    machine: "mbp",
+    leadPane: { id: "b", title: "FLY-3897" },
+    panes: [
+      { id: "a", title: "zsh" },
+      { id: "b", title: "FLY-3897" },
+      { id: "c", title: "Yazi: flywheel" },
+    ],
+  };
+  assert.deepEqual(secondaryTabPanes(tripleTab).map((p) => p.id), ["a", "c"]);
+  assert.equal(
+    formatTabTooltip(tripleTab),
+    "fw-repos · FLY-3897 · mbp · 3 panes: zsh, FLY-3897, Yazi: flywheel"
+  );
 });
 
 test("updateHostCache and buildSnapshot preserve dimmed cached spaces/tabs for unreachable remote hosts", () => {

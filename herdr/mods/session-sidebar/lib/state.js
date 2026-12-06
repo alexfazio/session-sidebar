@@ -46,7 +46,12 @@ export const DEFAULT_STATE = Object.freeze({
   collapsed: [],       // string[] keys: "sec:pinned", "host:<key>", "space:<id>", "status:<st>"
   discOpen: false,
   closedStack: [],     // LIFO list of { spaceId, name, folder, machine, argv? }
+  showFilterBtn: true,
+  showActivityBtn: true,
+  showInboxBtn: false, // Hidden by default; enabled via right-click topbar menu
 });
+
+const VALID_TOPBAR_KEYS = new Set(["showFilterBtn", "showActivityBtn", "showInboxBtn"]);
 
 const VALID_BASE_GROUPS = new Set(["host", "space"]);
 const VALID_SORTS = new Set(Object.keys(SORT_MODES));
@@ -109,6 +114,10 @@ export function normalizeState(raw) {
     }
   }
 
+  const showFilterBtn = typeof src.showFilterBtn === "boolean" ? src.showFilterBtn : DEFAULT_STATE.showFilterBtn;
+  const showActivityBtn = typeof src.showActivityBtn === "boolean" ? src.showActivityBtn : DEFAULT_STATE.showActivityBtn;
+  const showInboxBtn = typeof src.showInboxBtn === "boolean" ? src.showInboxBtn : DEFAULT_STATE.showInboxBtn;
+
   return {
     groupBy,
     sortBy,
@@ -121,6 +130,9 @@ export function normalizeState(raw) {
     collapsed,
     discOpen,
     closedStack,
+    showFilterBtn,
+    showActivityBtn,
+    showInboxBtn,
   };
 }
 
@@ -270,4 +282,9 @@ export function popClosedTab(state) {
   const next = state.closedStack.slice(0, -1);
   const entry = state.closedStack[state.closedStack.length - 1];
   return { state: { ...state, closedStack: next }, entry };
+}
+
+export function toggleTopbarItem(state, key) {
+  if (!VALID_TOPBAR_KEYS.has(key)) return state;
+  return { ...state, [key]: !state[key] };
 }

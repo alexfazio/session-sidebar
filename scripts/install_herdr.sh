@@ -6,6 +6,7 @@ HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 SRC_MOD="$ROOT_DIR/herdr/mods/session-sidebar"
 SRC_LAYOUT="$ROOT_DIR/herdr/layouts/session-sidebar.json"
 SRC_PREVIEW="$ROOT_DIR/herdr/layouts/session-sidebar.svg"
+SRC_THEMES="$ROOT_DIR/herdr/themes"
 SRC_KEYS="$ROOT_DIR/herdr/keys.json"
 
 SWITCH_LAYOUT=false
@@ -16,7 +17,7 @@ for arg in "$@"; do
   esac
 done
 
-mkdir -p "$HERDR_HOME/mods" "$HERDR_HOME/layouts"
+mkdir -p "$HERDR_HOME/mods" "$HERDR_HOME/layouts" "$HERDR_HOME/themes"
 
 echo "==> [1/4] Link mod into $HERDR_HOME/mods/session-sidebar"
 DEST_MOD="$HERDR_HOME/mods/session-sidebar"
@@ -29,9 +30,10 @@ elif [[ -e "$DEST_MOD" ]]; then
 fi
 ln -s "$SRC_MOD" "$DEST_MOD"
 
-echo "==> [2/4] Install layout & preview into $HERDR_HOME/layouts/"
+echo "==> [2/4] Install layout, preview, and Rex Dark/Light themes into $HERDR_HOME/"
 cp "$SRC_LAYOUT" "$HERDR_HOME/layouts/session-sidebar.json"
 cp "$SRC_PREVIEW" "$HERDR_HOME/layouts/session-sidebar.svg"
+cp "$SRC_THEMES"/rex-*.json "$HERDR_HOME/themes/"
 
 echo "==> [3/4] Merge layout:session-sidebar keybindings into $HERDR_HOME/keys.json"
 DEST_KEYS="$HERDR_HOME/keys.json"
