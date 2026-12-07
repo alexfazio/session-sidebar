@@ -1,20 +1,20 @@
 # Session Sidebar
 
-**Session Sidebar** is an open-source (MIT) terminal sidebar design and plugin monorepo with native desktop implementations for **[Herdr Desktop](#herdr-desktop)**, **[Rex](#rex)**, and **[Tern](#tern)**.
+Keep track of dozens of coding agents and shells across tabs, projects, and remote machines without hunting through your terminal sidebar.
 
-Each implementation brings the same agent-first triage workflow to its host terminal using native APIs—five-status agent awareness (`Needs you → Failed → Done → Working → Idle`), cross-session pinned tabs lifted to the top, a focused Activity view, host/status filtering, and fast keyboard navigation—without screen scraping or companion agent hook shims.
-
-> **Local install only:** One local desktop install covers your local machine and all attached remote hosts. Nothing is installed on remote machines.
+**Session Sidebar** brings a unified, agent-first triage workflow to **[Herdr Desktop](#herdr-desktop)**, **[Rex](#rex)**, and **[Tern](#tern)** (MIT). At a glance, you see which sessions need your input, failed, finished, or are still running (`Needs you → Failed → Done → Working → Idle`), keep key tabs pinned once at the top, jump straight to the next blocked agent, switch into a priority-ordered Activity view, and filter or search across every host—all from one local install, with nothing to set up on remote machines.
 
 ---
 
 ## Implementations at a glance
 
-| Terminal | Mechanism | Minimum version | Full documentation |
-| --- | --- | --- | --- |
-| **[Herdr Desktop](#herdr-desktop)** | Native GPUI mod, layout, custom `tabs`/`pane` parts, and paired Rex Light/Dark themes (`herdr/`) | `herdr-app 0.1.20`+ / `hc 0.1.23`+ | [`herdr/README.md`](herdr/README.md) |
-| **[Rex](#rex)** | Pure Lua 5.1 module for `~/.config/rex/init.lua` using native sidebar ordering + `rex.ui.pick` (`rex/`) | `0.1.0-preview.25`+ | [`rex/README.md`](rex/README.md) |
-| **[Tern](#tern)** | Window-half Luau plugin with `#widgetbar` triage cards, `cx:pick` views, and kill-switchable CSS shaping (`tern/`) | `0.9.42`+ (vertical tabs) | [`tern/README.md`](tern/README.md) |
+Each terminal exposes a different level of UI extensibility, so how closely an implementation matches the [target mockup](mockup/README.md) depends on what the host app allows:
+
+| Terminal | Fidelity to target design | Mechanism | Minimum version | Full guide |
+| --- | --- | --- | --- | --- |
+| **[Herdr Desktop](#herdr-desktop)** | **Highest** — full custom sidebar, top tabs, pane header, and themes | Native GPUI mod, layout, and paired Rex Light/Dark themes (`herdr/`) | `herdr-app 0.1.20`+ / `hc 0.1.23`+ | [`herdr/README.md`](herdr/README.md) |
+| **[Rex](#rex)** | **Workflow-matched** — native sidebar kept as-is; cross-host triage in Command Palette | Pure Lua 5.1 module for `~/.config/rex/init.lua` (`rex/`) | `0.1.0-preview.25`+ | [`rex/README.md`](rex/README.md) |
+| **[Tern](#tern)** | **Partial visual shaping** — CSS-shaped vertical sidebar + `#widgetbar` & `cx:pick` views | Window-half Luau plugin with instant CSS kill-switch (`tern/`) | `0.9.42`+ (vertical tabs) | [`tern/README.md`](tern/README.md) |
 
 ---
 
@@ -22,7 +22,9 @@ Each implementation brings the same agent-first triage workflow to its host term
 
 ### Herdr Desktop
 
-1:1 Herdr Spaces sidebar with unified `Pinned` tabs, Activity view callouts and inline paths, stacked multi-pane tiles, bottom `Filter` pill, paired Rex Light/Dark themes, and terminal-only `⌘+`/`⌘-`/`⌘0` zoom.
+Full custom 1:1 Herdr Spaces sidebar with unified `Pinned` tabs, inline Activity view callouts and paths, stacked multi-pane tiles, bottom `Filter` pill, paired Rex Light/Dark themes, and terminal-only `⌘+`/`⌘-`/`⌘0` zoom.
+
+- **Limitations vs. target design:** Almost full visual and functional parity. Because Herdr binds each tab to its owning Space, tabs cannot be moved across Spaces (reordering stays within a Space or inside `Pinned`), and agent state granularity follows what `herdr-core` reports.
 
 ```sh
 git clone https://github.com/alexfazio/session-sidebar.git
@@ -42,6 +44,8 @@ Switch back to Herdr's default layout anytime with `⌘⇧L` or `herdr-app do la
 ### Rex
 
 Pure `~/.config/rex/init.lua` Lua 5.1 module adding real server-side `★ Pinned` lifting, session/tab sorting, a cross-host 5-field `rex.ui.pick` Switcher, guarded bulk tab close, and an exclusive `sidebar` key mode (`ctrl+alt+space`)—using only Rex's native UI.
+
+- **Limitations vs. target design:** Rex does not let Lua plugins restyle sidebar chrome, add custom sidebar buttons, or hide/filter rows inside its built-in sidebar. Multi-select Host/Status filtering, cross-host pins (including offline remotes), and 2-line status previews therefore live in the native Command Palette Switcher (`rex.ui.pick`), while local pinning uses a real top `★ Pinned` session via `session.transfer_window`.
 
 ```sh
 git clone https://github.com/alexfazio/session-sidebar.git
@@ -72,6 +76,8 @@ rex config check && rex config reload
 ### Tern
 
 Window-half Luau plugin preserving Tern's native **Host › Session › Tab** sidebar while adding `#widgetbar` Filter and Activity triage cards, lifted `Pinned` rows, 5-field search, lossless 1-pane tab moves, and an instant Layer 2 CSS kill-switch (`ctrl+alt+l`).
+
+- **Limitations vs. target design:** Tern does not expose native plugin APIs for custom vertical sidebar sections, row metadata slots, or sidebar context menus. Lifting `Pinned` rows, filtering, and sorting rely on opt-out CSS shaping (`ctrl+alt+l`), so native session header counts stay unchanged when rows are lifted or hidden, `Pinned` has no click-to-collapse chevron or in-sidebar drag-reorder, and Activity view, 5-field search, and row actions live in `#widgetbar` cards and `cx:pick` overlays instead of replacing the sidebar in place (see [`spec/wave2-stencil-issues.md`](spec/wave2-stencil-issues.md)).
 
 ```sh
 # Install (copies only the /tern plugin package)
