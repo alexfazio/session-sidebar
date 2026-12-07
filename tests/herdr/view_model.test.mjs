@@ -9,6 +9,8 @@ import {
   computeTabMoveIndex,
   computeSpaceMoveIndex,
   nextAttentionTab,
+  updateActivityNavAnchor,
+  stepActivityTab,
 } from "../../herdr/mods/session-sidebar/lib/view_model.js";
 
 function makeFixtureSnapshot(stateOverrides = {}) {
@@ -210,4 +212,73 @@ test("computeSpaceMoveIndex enforces same-host boundary and computes global 1-ba
   assert.equal(computeSpaceMoveIndex(spaces, "s1", "s2", true), 2);
   // Cross-host move rejected
   assert.equal(computeSpaceMoveIndex(spaces, "s1", "s3", false), null);
+});
+
+test("Activity view ⇧⌘]/⇧⌘[ navigation follows visible order and keeps a triage anchor when replying moves a tab", () => {
+  const mk = (id, sectionId) => ({ tab: { id }, sectionId });
+
+  // Visible Activity list: Needs you [A], Done [B, C, D], Working [W1, W2]
+  const initialEntries = [
+    mk("A", "blocked"),
+    mk("B", "done"),
+    mk("C", "done"),
+    mk("D", "done"),
+    mk("W1", "working"),
+    mk("W2", "working"),
+  ];
+
+  // 1. Focusing B in Done records its spot and normal forward/backward stepping works
+  let anchor = updateActivityNavAnchor(null, initialEntries, "B");
+  assert.equal(stepActivityTab(initialEntries, "B", anchor, 1)?.id, "C");
+  assert.equal(stepActivityTab(initialEntries, "B", anchor, -1)?.id, "A");
+  // Wrap around at list boundaries
+  const topAnchor = updateActivityNavAnchor(null, initialEntries, "A");
+  assert.equal(stepActivityTab(initialEntries, "A", topAnchor, -1)?.id, "W2");
+  const bottomAnchor = updateActivityNavAnchor(null, initialEntries, "W2");
+  assert.equal(stepActivityTab(initialEntries, "W2", bottomAnchor, 1)?.id, "A");
+
+  // 2. User replies to B -> B transitions from Done to Working while remaining active!
+  const afterReplyEntries = [
+    mk("A", "blocked"),
+    mk("C", "done"),
+    mk("D", "done"),
+    mk("B", "working"),
+    mk("W1", "working"),
+    mk("W2", "working"),
+  ];
+  // Updating anchor while B stays active in a different section preserves B's old Done neighbors
+  anchor = updateActivityNavAnchor(anchor, afterReplyEntries, "B");
+  assert.equal(anchor.sectionId, "done");
+  // ⇧⌘] advances to C (next Done item), NOT W1 (next Working item)
+  assert.equal(stepActivityTab(afterReplyEntries, "B", anchor, 1)?.id, "C");
+  // ⇧⌘[ steps back to A (item before B's old Done slot)
+  assert.equal(stepActivityTab(afterReplyEntries, "B", anchor, -1)?.id, "A");
+
+  // 3. Even if C also disappears before pressing ⇧⌘], triage anchor skips C and lands on D
+  const afterCClosed = afterReplyEntries.filter((e) => e.tab.id !== "C");
+  anchor = updateActivityNavAnchor(anchor, afterCClosed, "B");
+  assert.equal(stepActivityTab(afterCClosed, "B", anchor, 1)?.id, "D");
+
+  // 4. Once focus actually switches to D, the anchor resets to D's current section and neighbors
+  anchor = updateActivityNavAnchor(anchor, afterCClosed, "D");
+  assert.equal(anchor.tabId, "D");
+  assert.equal(stepActivityTab(afterCClosed, "D", anchor, 1)?.id, "B");
+
+  // 5. buildViewModel exposes activityNavEntries excluding collapsed sections
+  const { snap } = makeFixtureSnapshot({ pinnedTabIds: ["t-shell", "t-dev"], activity: true });
+  const collapsedWorking = normalizeState({
+    pinnedTabIds: ["t-shell", "t-dev"],
+    activity: true,
+    collapsed: ["status:working"],
+  });
+  const vm = buildViewModel(snap, collapsedWorking, "");
+  assert.deepEqual(
+    vm.activityNavEntries.map((e) => [e.sectionId, e.tab.id]),
+    [
+      ["pinned", "t-shell"],
+      ["pinned", "t-dev"],
+      ["failed", "t-fail"],
+      ["done", "t-eval"],
+    ]
+  );
 });

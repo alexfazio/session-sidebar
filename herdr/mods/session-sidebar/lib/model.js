@@ -133,7 +133,10 @@ function higherStatus(a, b) {
 
 function resolvePaneStatus(pane, agent, terminal) {
   if (terminal?.status === "error") return "failed";
-  const st = agent?.status ?? pane?.status ?? (terminal?.status === "blocked" || terminal?.status === "done" || terminal?.status === "working" ? terminal.status : null);
+  // Keep live OSC 7501 "done" tabs in Done even after Herdr App marks herdr.seen and demotes
+  // agent/pane status to "idle"; they leave Done when the agent changes state, exits, or via Mark seen (⌘⇧M).
+  if (terminal?.state !== "finished" && terminal?.status === "done") return "done";
+  const st = agent?.status ?? pane?.status ?? (terminal?.status === "blocked" || terminal?.status === "working" ? terminal.status : null);
   return st && STATUS_META[st] ? st : "idle";
 }
 
@@ -310,7 +313,7 @@ export function buildSnapshot({
         const rawStatus = resolvePaneStatus(p, agent, term);
         const summary = resolvePaneSummary(p, term, rawStatus, homeDir);
         const title = p.name || (isTellingTitle(p.title, p.program, p.terminal) ? cleanAgentTitle(p.title) : null) || p.program?.name || "terminal";
-        const since = agent?.since ?? null;
+        const since = agent?.since ?? (typeof term?.status_ms === "number" ? term.status_ms : null);
         return {
           id: p.pane,
           tabId: rawTab.id,

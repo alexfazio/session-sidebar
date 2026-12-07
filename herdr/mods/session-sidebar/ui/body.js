@@ -32,6 +32,8 @@ import {
   computeSpaceMoveIndex,
   computeTabMoveIndex,
   nextAttentionTab,
+  stepActivityTab,
+  updateActivityNavAnchor,
 } from "../lib/view_model.js";
 import {
   closeTabWithConfirm,
@@ -154,6 +156,7 @@ export class SidebarBody {
     this.drag = null;      // { kind: "tab" | "pinned" | "space", id, spaceId?, machine? }
     this.dragOver = null;  // { id, after: boolean }
     this.lastBadge = undefined;
+    this.activityNavAnchor = null;
     this.searchFocused = false;
     this.watcher = new SidebarWatcher(cx);
 
@@ -230,6 +233,21 @@ export class SidebarBody {
         if (prev) selectTab(prev);
         break;
       }
+      case "next_tab":
+      case "prev_tab": {
+        const dir = cmd === "next_tab" ? 1 : -1;
+        if (vm.mode === "activity" || vm.mode === "status") {
+          const anchor = updateActivityNavAnchor(this.activityNavAnchor, vm.activityNavEntries, snap.activeTabId);
+          const target = stepActivityTab(vm.activityNavEntries, snap.activeTabId, anchor, dir);
+          if (target) {
+            this.activityNavAnchor = updateActivityNavAnchor(null, vm.activityNavEntries, target.id);
+            selectTab(target);
+          }
+        } else {
+          run(dir > 0 ? "tab.next" : "tab.prev");
+        }
+        break;
+      }
       case "toggle_collapse_all":
         updateState((s) => toggleCollapseAllSpaces(s, snap.spaces.map((sp) => sp.id)));
         break;
@@ -283,6 +301,12 @@ export class SidebarBody {
   syncSideEffects(snap, vm) {
     if (checking()) return;
     setAgentOrder(vm.agentNavOrder);
+
+    if (vm.mode === "activity" || vm.mode === "status") {
+      this.activityNavAnchor = updateActivityNavAnchor(this.activityNavAnchor, vm.activityNavEntries, snap.activeTabId);
+    } else {
+      this.activityNavAnchor = null;
+    }
 
     const badgeText = vm.attentionTabs.length > 0 ? String(vm.attentionTabs.length) : null;
     if (badgeText !== this.lastBadge) {
@@ -811,14 +835,6 @@ export class SidebarBody {
     const isDropTarget = this.dragOver?.id === key;
     const dropAfter = Boolean(this.dragOver?.after);
 
-    const urgentDot = tabs.some((tb) => tb.status === "failed")
-      ? statusColor(t, "failed")
-      : tabs.some((tb) => tb.status === "blocked")
-        ? statusColor(t, "blocked")
-        : tabs.some((tb) => tb.status === "done")
-          ? statusColor(t, "done")
-          : null;
-
     const mark = spaceMark(t, sp, fill);
 
     const head = h_flex()
@@ -878,15 +894,12 @@ export class SidebarBody {
         openSpaceMenu(sp);
       })
       .when(Boolean(mark), (el) => el.child(mark))
-      .child(highlightedText(t, displayName, vm.query, g.dark && sp.active ? g.hostText : g.sectionText, "semibold").flex_initial())
+      .child(highlightedText(t, displayName, vm.query, g.dark && sp.active ? g.hostText : g.sectionText, "semibold").flex_initial().min_w(0).truncate())
       .when(showHostTag && !host.local, (el) =>
         el.child(div().flex_initial().min_w(0).truncate().text_size(10.5).text_color(t.dim).opacity(0.65).child(`· ${host.name}`))
       )
-      .when(!showHostTag && Boolean(sp.gitTail), (el) =>
-        el.child(div().flex_1().min_w(0).pl(3).truncate().text_size(10.5).text_color(t.dim).opacity(0.58).child(sp.gitTail))
-      )
-      .when(showHostTag || !sp.gitTail, (el) => el.child(div().flex_1()))
-      // Aligned to tab row columns: slot 1 (w=22) centered at E-46px (status dot / Pin), slot 2 (w=18) centered at E-19px (Close / age).
+      .child(div().flex_1())
+      // Aligned to tab row columns: slot 1 (w=22) centered at E-46px (Pin / status), slot 2 (w=18) centered at E-19px (Close / age).
       .child(
         h_flex()
           .gap(7)
@@ -898,19 +911,6 @@ export class SidebarBody {
               .w(22)
               .h(22)
               .flex_none()
-              .when(collapsed && Boolean(urgentDot), (slot) =>
-                slot.child(
-                  h_flex()
-                    .id(`sp-dot-${sp.id}`)
-                    .absolute()
-                    .inset_0()
-                    .items_center()
-                    .justify_center()
-                    .opacity(isHovered && host.online ? 0 : 1)
-                    .transition("opacity", { duration: 150, easing: "ease-out" })
-                    .child(div().size(6.5).rounded_full().bg(urgentDot))
-                )
-              )
               .when(host.online, (slot) =>
                 slot.child(
                   h_flex()
@@ -972,7 +972,7 @@ export class SidebarBody {
     const body = tabs.length > 0
       ? v_flex()
           .gap(2)
-          .mb(10)
+          .mb(3)
           .children(tabs.map((tab) =>
             this.renderTabRow(t, g, tab, snap, state, vm, {
               groupKey: key,
@@ -983,7 +983,7 @@ export class SidebarBody {
       : div()
           .pl(8)
           .py(3)
-          .mb(6)
+          .mb(3)
           .text_size(11.5)
           .text_color(t.dim)
           .child(allPinned ? "All tabs pinned" : "No tabs");

@@ -10,6 +10,8 @@
     "cmd-alt-shift-t": "session-sidebar.reopen_closed",
     "cmd-alt-n": "session-sidebar.next_attention",
     "cmd-alt-shift-n": "session-sidebar.prev_attention",
+    "cmd-shift-]": "session-sidebar.next_tab",
+    "cmd-shift-[": "session-sidebar.prev_tab",
     "cmd-\\": "session-sidebar.toggle_rail",
     "cmd-=": "session-sidebar.font_zoom_in",
     "cmd-+": "session-sidebar.font_zoom_in",

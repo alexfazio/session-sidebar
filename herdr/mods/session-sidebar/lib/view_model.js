@@ -231,6 +231,19 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     }
   }
 
+  // Visible live tabs in Activity view order (skipping collapsed sections and offline tabs)
+  // for Activity-aware ⇧⌘] / ⇧⌘[ triage navigation.
+  const activityNavEntries = [];
+  if (isActivityMode) {
+    const collapsedSet = new Set(searching ? [] : (state.collapsed ?? []));
+    for (const sec of activitySections) {
+      if (collapsedSet.has(sec.key)) continue;
+      for (const tab of sec.tabs) {
+        if (!tab.offline) activityNavEntries.push({ tab, sectionId: sec.id });
+      }
+    }
+  }
+
   const totalVisibleTabs = isActivityMode
     ? activitySections.reduce((n, s) => n + s.tabs.length, 0)
     : pinnedTabs.length
@@ -247,6 +260,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     effectivePinnedIds,
     pinnedTabs,
     activitySections,
+    activityNavEntries,
     statusSections,
     spaceSections,
     hostSections,
@@ -256,6 +270,49 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     agentNavOrder,
     totalVisibleTabs,
   };
+}
+
+// Tracks the active tab's visible neighbors in Activity view. If the active tab moves to a
+// different section while remaining focused (e.g. Done/Needs you -> Working after replying),
+// the previous neighbors stay anchored so ⇧⌘] advances to the next item in the section being triaged.
+export function updateActivityNavAnchor(prevAnchor, entries, activeTabId) {
+  if (!entries || !entries.length || !activeTabId) return null;
+  const idx = entries.findIndex((e) => e.tab.id === activeTabId);
+  if (prevAnchor && prevAnchor.tabId === activeTabId) {
+    if (idx < 0 || entries[idx].sectionId !== prevAnchor.sectionId) {
+      return prevAnchor;
+    }
+  }
+  if (idx < 0) return null;
+  return {
+    tabId: activeTabId,
+    sectionId: entries[idx].sectionId,
+    beforeIds: entries.slice(0, idx).map((e) => e.tab.id).reverse(),
+    afterIds: entries.slice(idx + 1).map((e) => e.tab.id),
+  };
+}
+
+export function stepActivityTab(entries, activeTabId, anchor, dir = 1) {
+  if (!entries || !entries.length) return null;
+  const byId = new Map(entries.map((e) => [e.tab.id, e]));
+  const current = activeTabId ? byId.get(activeTabId) ?? null : null;
+  const movedSections = Boolean(anchor && anchor.tabId === activeTabId && (!current || current.sectionId !== anchor.sectionId));
+
+  if (movedSections) {
+    const candidates = dir >= 0 ? (anchor.afterIds ?? []) : (anchor.beforeIds ?? []);
+    for (const id of candidates) {
+      if (id !== activeTabId && byId.has(id)) return byId.get(id).tab;
+    }
+    const others = entries.filter((e) => e.tab.id !== activeTabId);
+    if (!others.length) return null;
+    return dir >= 0 ? others[0].tab : others[others.length - 1].tab;
+  }
+
+  const idx = entries.findIndex((e) => e.tab.id === activeTabId);
+  if (idx < 0) return dir >= 0 ? entries[0].tab : entries[entries.length - 1].tab;
+  if (entries.length <= 1) return null;
+  const nextIdx = (idx + (dir >= 0 ? 1 : -1) + entries.length) % entries.length;
+  return entries[nextIdx].tab;
 }
 
 export function nextAttentionTab(attentionTabs, activeTabId, dir = 1) {

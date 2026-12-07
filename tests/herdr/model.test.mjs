@@ -237,3 +237,67 @@ test("updateHostCache and buildSnapshot preserve dimmed cached spaces/tabs for u
   assert.equal(offlineSnap.tabsById.get("gpu/t1").displayPath, "~/bench");
   assert.equal(offlineSnap.hosts[0].key, LOCAL_HOST_KEY);
 });
+
+test("buildSnapshot keeps Done tabs in Done while hc still reports done, until agent changes state, finishes, or Mark seen", () => {
+  const now = 1_700_000_000_000;
+  const piProg = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true, shell: false };
+  const baseArgs = {
+    spaces: [
+      {
+        id: "sp1", index: 1, name: "cicd", named: true, folder: "/repo/cicd",
+        machine: null, branch: "main", active: true, status: "idle",
+        tabs: [
+          { id: "t-viewed-done", index: 1, name: "CICD-732", named: true, active: true, status: "idle", panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: now - 120_000, working_since: null },
+          { id: "t-finished-done", index: 2, name: "Old exited", named: true, active: false, status: "idle", panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: now - 300_000, working_since: null },
+          { id: "t-now-working", index: 3, name: "Replied", named: true, active: false, status: "working", panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: now - 10_000, working_since: now - 10_000 },
+        ],
+      },
+    ],
+    panes: [
+      // Herdr App demoted pane.status & agent.status to "idle" on focus, but hc terminal still reports "done"
+      { pane: "p1", terminal: "term1", tab: "t-viewed-done", title: "Wrap-up complete", name: null, cwd: "/repo/cicd", branch: "main", status: "idle", app: "pi", program: piProg, focused: true, zoomed: false },
+      { pane: "p2", terminal: "term2", tab: "t-finished-done", title: "Done earlier", name: null, cwd: "/repo/cicd", branch: "main", status: "idle", app: "pi", program: piProg, focused: false, zoomed: false },
+      { pane: "p3", terminal: "term3", tab: "t-now-working", title: "Running wrap-up", name: null, cwd: "/repo/cicd", branch: "main", status: "working", app: "pi", program: piProg, focused: false, zoomed: false },
+    ],
+    agents: [
+      { address: "term1", pane: "p1", space: "sp1", space_name: "cicd", tab: "t-viewed-done", tab_index: 1, tab_name: "CICD-732", status: "idle", since: now - 120_000, app: "pi", program: piProg, title: "Wrap-up complete", pane_name: null, seq: 5, pinned: false, focused: true },
+      { address: "term2", pane: "p2", space: "sp1", space_name: "cicd", tab: "t-finished-done", tab_index: 2, tab_name: "Old exited", status: "idle", since: now - 300_000, app: "pi", program: piProg, title: "Done earlier", pane_name: null, seq: 4, pinned: false, focused: false },
+      { address: "term3", pane: "p3", space: "sp1", space_name: "cicd", tab: "t-now-working", tab_index: 3, tab_name: "Replied", status: "working", since: now - 10_000, app: "pi", program: piProg, title: "Running wrap-up", pane_name: null, seq: 6, pinned: false, focused: false },
+    ],
+    terminals: [
+      { address: "term1", state: "live", status: "done", status_ms: now - 120_000 },
+      { address: "term2", state: "finished", status: "done", status_ms: now - 300_000 },
+      { address: "term3", state: "live", status: "working", status_ms: now - 10_000 },
+    ],
+    machines: [{ name: null, layout: "ready" }],
+    coreMachines: [],
+    focused: { space: "sp1", tab: "t-viewed-done", pane: "p1", terminal: "term1" },
+    gitByKey: {},
+    spaceColors: { sp1: "ansi4" },
+    hostCache: {},
+    now,
+  };
+
+  // 1. Focusing a Done tab keeps it in Done while hc reports live "done"
+  const snapLive = buildSnapshot({ ...baseArgs, state: normalizeState(null) });
+  assert.equal(snapLive.tabsById.get("t-viewed-done").status, "done");
+  assert.equal(snapLive.tabsById.get("t-viewed-done").rawStatus, "done");
+  // Finished terminal does not stay stuck in Done
+  assert.equal(snapLive.tabsById.get("t-finished-done").status, "idle");
+  // Tab that started working again moves to Working
+  assert.equal(snapLive.tabsById.get("t-now-working").status, "working");
+
+  // 2. Explicit Mark seen (⌘⇧M) demotes the Done tab to Idle until a newer completion arrives
+  const seenState = markTabSeenInState(normalizeState(null), "t-viewed-done", "done", now - 120_000);
+  const snapSeen = buildSnapshot({ ...baseArgs, state: seenState });
+  assert.equal(snapSeen.tabsById.get("t-viewed-done").status, "idle");
+
+  // 3. A newer completion timestamp brings it back into Done automatically
+  const snapNewTurn = buildSnapshot({
+    ...baseArgs,
+    agents: baseArgs.agents.map((a) => (a.address === "term1" ? { ...a, since: now - 5_000 } : a)),
+    terminals: baseArgs.terminals.map((tm) => (tm.address === "term1" ? { ...tm, status_ms: now - 5_000 } : tm)),
+    state: seenState,
+  });
+  assert.equal(snapNewTurn.tabsById.get("t-viewed-done").status, "done");
+});
