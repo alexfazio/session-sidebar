@@ -31,8 +31,8 @@ const sidebar = layout.children.find((c) => c.id === "sidebar");
 const work = layout.children.find((c) => c.id === "work");
 if (!sidebar || !work) throw new Error("Layout must define sidebar and work columns");
 const parts = sidebar.children.map((c) => c.content?.props?.part);
-if (JSON.stringify(parts) !== JSON.stringify(["top", "body", "foot"])) {
-  throw new Error("Expected sidebar parts [top, body, foot], got: " + JSON.stringify(parts));
+if (JSON.stringify(parts) !== JSON.stringify(["top", "body"])) {
+  throw new Error("Expected sidebar parts [top, body], got: " + JSON.stringify(parts));
 }
 if (!work.children.some((c) => c.content?.mod === "session-sidebar" && c.content?.props?.part === "tabs")) {
   throw new Error("Expected session-sidebar tabs part in work column");

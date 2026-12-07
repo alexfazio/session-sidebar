@@ -1,4 +1,4 @@
-// 36px macOS-styled sidebar footer: Machine switcher pill + Settings button.
+// Unified bottom sidebar footer: Machine switcher pill + inline Filter search pill + Settings button.
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -8,7 +8,7 @@ import { openMachinesMenu } from "./actions.js";
 import { glassPalette, ownIcon } from "./icons.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 
-function footerIconBtn(t, g, id, glyph, label, onClick, iconSize = 17.5) {
+function footerIconBtn(t, g, id, glyph, label, onClick, iconSize = 17) {
   return h_flex()
     .id(id)
     .relative()
@@ -26,21 +26,24 @@ function footerIconBtn(t, g, id, glyph, label, onClick, iconSize = 17.5) {
     .child(ownIcon(glyph, iconSize));
 }
 
-export function renderFooter(t, narrow) {
+export function renderFooterBar(t, { narrow = false, searchEl = null, compactMachine = false } = {}) {
   const g = glassPalette(t);
   const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
   const label = activeMachine ?? LOCAL_HOST_LABEL;
   const hasUpdate = Boolean(updates()?.app?.ready);
 
-  const settingsBtn = footerIconBtn(t, g, "ss-settings", "gear", "Settings", () => run("app.settings"), 17.5)
+  const settingsBtn = footerIconBtn(t, g, "ss-settings", "gear", "Settings", () => run("app.settings"), 17)
     .when(hasUpdate, (el) =>
       el.child(div().absolute().top(3).right(3).size(5.5).rounded_full().bg(t.accent))
     );
 
   if (narrow) {
     return h_flex()
-      .size_full()
+      .h(36)
+      .w_full()
+      .flex_none()
       .px(4)
+      .pb(2)
       .gap(2)
       .items_center()
       .justify_center()
@@ -48,29 +51,41 @@ export function renderFooter(t, narrow) {
       .child(settingsBtn.w(26));
   }
 
-  return h_flex()
-    .size_full()
-    .px(8)
-    .items_center()
-    .justify_between()
-    .child(
-      h_flex()
+  const machineGlyph = activeMachine ? "globe" : "laptop";
+  const machineBtn = compactMachine
+    ? footerIconBtn(t, g, "ss-footer-machines", machineGlyph, `Machine: ${label}`, () => openMachinesMenu(), 16)
+    : h_flex()
         .id("ss-footer-machines")
         .h(28)
+        .flex_initial()
         .min_w(0)
-        .px(8)
-        .gap(6)
+        .max_w(148)
+        .px(6)
+        .gap(4.5)
         .items_center()
         .rounded(8)
-        .text_size(12.5)
+        .text_size(12)
         .font_medium()
         .text_color(g.hostIcon)
         .hover((s) => s.bg(g.hover).text_color(t.foreground))
         .cursor_pointer()
+        .tooltip(`Machine: ${label}`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(() => openMachinesMenu())
-        .child(ownIcon(activeMachine ? "globe" : "laptop", 16.5))
+        .child(ownIcon(machineGlyph, 15.5).flex_none())
         .child(div().min_w(0).truncate().child(label))
-        .child(ownIcon("chevron-down", 11).text_color(t.dim))
-    )
+        .child(ownIcon("chevron-down", 10).flex_none().text_color(t.dim));
+
+  return h_flex()
+    .h(38)
+    .w_full()
+    .flex_none()
+    .px(8)
+    .pb(4)
+    .gap(5)
+    .items_center()
+    .child(machineBtn)
+    .when(Boolean(searchEl), (el) => el.child(searchEl))
+    .when(!searchEl, (el) => el.child(div().flex_1()))
     .child(settingsBtn);
 }

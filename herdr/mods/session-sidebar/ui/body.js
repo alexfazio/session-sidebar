@@ -71,6 +71,7 @@ import {
   statusColor,
   statusMark,
 } from "./icons.js";
+import { renderFooterBar } from "./footer.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 import { SidebarWatcher } from "./watcher.js";
 
@@ -370,59 +371,52 @@ export class SidebarBody {
 
   renderSearch(t, g, query) {
     return h_flex()
-      .px(8)
-      .pt(4)
-      .pb(2)
-      .flex_none()
-      .child(
-        h_flex()
-          .id("ss-search-box")
-          .h(30)
-          .flex_1()
-          .min_w(0)
-          .px(11)
-          .gap(7)
-          .items_center()
-          .rounded_full()
-          .border_1()
-          .border_color(this.searchFocused ? t.accent : g.inputBorder)
-          .bg(this.searchFocused ? g.inputFocusBg : g.inputBg)
-          .on_key_down((e, cx) => {
-            if (e.key === "escape") {
-              if (this.input.value()) {
-                this.input.set_value("");
-                writeQuery("");
-              }
-              this.input.blur();
-              cx.stop_propagation();
+      .id("ss-search-box")
+      .h(28)
+      .flex_1()
+      .min_w(82)
+      .px(9)
+      .gap(5.5)
+      .items_center()
+      .rounded_full()
+      .border_1()
+      .border_color(this.searchFocused ? t.accent : g.inputBorder)
+      .bg(this.searchFocused ? g.inputFocusBg : g.inputBg)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") {
+          if (this.input.value()) {
+            this.input.set_value("");
+            writeQuery("");
+          }
+          this.input.blur();
+          cx.stop_propagation();
+          cx.notify();
+        }
+      })
+      .child(ownIcon("search", 13).flex_none().text_color(t.dim))
+      .child(Input.new(this.input).flex_1().h_full().min_w(0).text_size(12).text_color(t.foreground))
+      .when(Boolean(query), (el) =>
+        el.child(
+          h_flex()
+            .id("ss-search-clear")
+            .size(16)
+            .flex_none()
+            .rounded_full()
+            .items_center()
+            .justify_center()
+            .text_color(t.dim)
+            .hover((s) => s.bg(g.hover).text_color(t.foreground))
+            .cursor_pointer()
+            .tooltip("Clear filter")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => {
+              this.input.set_value("");
+              writeQuery("");
+              this.input.focus();
               cx.notify();
-            }
-          })
-          .child(ownIcon("search", 13.5).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().min_w(0).text_size(12.5).text_color(t.foreground))
-          .when(Boolean(query), (el) =>
-            el.child(
-              h_flex()
-                .id("ss-search-clear")
-                .size(18)
-                .flex_none()
-                .rounded_full()
-                .items_center()
-                .justify_center()
-                .text_color(t.dim)
-                .hover((s) => s.bg(g.hover).text_color(t.foreground))
-                .cursor_pointer()
-                .tooltip("Clear filter")
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .on_click((_e, cx) => {
-                  this.input.set_value("");
-                  writeQuery("");
-                  this.input.focus();
-                  cx.notify();
-                })
-                .child(ownIcon("xmark", 11))
-            )
-          )
+            })
+            .child(ownIcon("xmark", 10.5))
+        )
       );
   }
 
@@ -1298,26 +1292,7 @@ export class SidebarBody {
           .mode("scrolling")
           .children(items)
       )
-      .child(
-        h_flex()
-          .h(30)
-          .flex_none()
-          .items_center()
-          .justify_center()
-          .child(
-            div()
-              .id("ss-rail-expand")
-              .px(9)
-              .py(3)
-              .rounded(7)
-              .text_color(t.dim)
-              .hover((s) => s.bg(g.hover).text_color(t.foreground))
-              .cursor_pointer()
-              .tooltip("Expand sidebar")
-              .on_click(toggleSidebar)
-              .child("»")
-          )
-      );
+      .child(renderFooterBar(t, { narrow: true }));
   }
 
   render(t, narrow) {
@@ -1513,7 +1488,13 @@ export class SidebarBody {
           })
           .children(rows)
       )
-      .child(this.renderSearch(t, g, query))
-      .when(Boolean(drawer), (el) => el.child(drawer));
+      .when(Boolean(drawer), (el) => el.child(drawer))
+      .child(
+        renderFooterBar(t, {
+          narrow: false,
+          searchEl: this.renderSearch(t, g, query),
+          compactMachine: this.searchFocused || Boolean(query),
+        })
+      );
   }
 }

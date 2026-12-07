@@ -158,15 +158,6 @@
             "mod": "session-sidebar",
             "props": { "part": "body" }
           }
-        },
-        {
-          "id": "sidebar-footer",
-          "type": "block",
-          "size": { "px": 36 },
-          "content": {
-            "mod": "session-sidebar",
-            "props": { "part": "foot" }
-          }
         }
       ]
     },

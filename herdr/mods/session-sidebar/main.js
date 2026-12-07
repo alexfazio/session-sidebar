@@ -1,10 +1,9 @@
 // Session Sidebar — native Herdr Desktop mod.
-// Dispatches layout parts ("top" | "body" | "foot" | "tabs" | "pane") and overlay views ("view" | "status" | "inbox" | "menu" | "confirm").
+// Dispatches layout parts ("top" | "body" | "tabs" | "pane") and overlay views ("view" | "status" | "inbox" | "menu" | "confirm").
 
 import { View, div } from "gpui-kit";
 import { layout, props, theme, window } from "herdr";
 import { SidebarBody } from "./ui/body.js";
-import { renderFooter } from "./ui/footer.js";
 import { SidebarOverlay } from "./ui/overlays.js";
 import { renderPaneHeader } from "./ui/pane_header.js";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR, expanded, findNode, rememberWidth } from "./ui/sidebar_layout.js";
@@ -49,9 +48,6 @@ export default class SessionSidebar extends View {
     if (this.part === "top") {
       rememberWidth(root, node);
       return renderTopbar(t, narrow, mac);
-    }
-    if (this.part === "foot") {
-      return renderFooter(t, narrow);
     }
     return this.body ? this.body.render(t, narrow) : div().size_full();
   }
