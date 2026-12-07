@@ -430,8 +430,11 @@ export class SidebarBody {
     if (state.hostsFilter && state.hostsFilter.length < snap.hosts.length) {
       parts.push(`${state.hostsFilter.length}/${snap.hosts.length} hosts`);
     }
-    if (state.statusFilter && state.statusFilter.length < STATUS_ORDER.length) {
-      parts.push(`${state.statusFilter.length} statuses`);
+    const statusCount = state.statusFilter ? state.statusFilter.length : STATUS_ORDER.length;
+    const totalChoices = STATUS_ORDER.length + 1;
+    const checkedChoices = statusCount + (state.showPinnedInActivity ? 1 : 0);
+    if (checkedChoices < totalChoices) {
+      parts.push(`${checkedChoices}/${totalChoices} statuses`);
     }
     if (!parts.length) return null;
 
@@ -460,7 +463,7 @@ export class SidebarBody {
           .font_medium()
           .cursor_pointer()
           .hover((s) => s.bg(t.accent + "30"))
-          .on_click(() => updateState((s) => ({ ...s, hostsFilter: null, statusFilter: null })))
+          .on_click(() => updateState((s) => ({ ...s, hostsFilter: null, statusFilter: null, showPinnedInActivity: true })))
           .child("Reset")
       );
   }
@@ -872,7 +875,8 @@ export class SidebarBody {
   renderSpaceSection(t, g, sec, snap, state, vm, showHostTag) {
     const { space: sp, host, tabs, allPinned } = sec;
     const key = `space:${sp.id}`;
-    const collapsed = !vm.searching && state.collapsed.includes(key);
+    const holdsOutsideActive = Boolean(vm.outsideFilterTabId && tabs.some((tb) => tb.id === vm.outsideFilterTabId));
+    const collapsed = !vm.searching && !holdsOutsideActive && state.collapsed.includes(key);
     const fill = markFill(t, sp.color);
     const emoji = EMOJI_RE.exec(sp.name ?? "")?.[0];
     const displayName = emoji ? sp.name.slice(emoji.length).trimStart() : sp.name;
@@ -1316,7 +1320,8 @@ export class SidebarBody {
       for (let i = 0; i < vm.activitySections.length; i++) {
         const sec = vm.activitySections[i];
         const isPinnedSec = sec.kind === "pinned";
-        const collapsed = !vm.searching && state.collapsed.includes(sec.key);
+        const holdsOutsideActive = Boolean(vm.outsideFilterTabId && sec.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
+        const collapsed = !vm.searching && !holdsOutsideActive && state.collapsed.includes(sec.key);
         const isDraggingSec = this.drag?.kind === "activity-section" && this.drag.id === sec.id;
         const isDropSec = this.dragOver?.kind === "activity-section" && this.dragOver.id === sec.id;
         const dropAfterSec = Boolean(this.dragOver?.after);
@@ -1394,7 +1399,8 @@ export class SidebarBody {
     } else {
       // 1. Pinned section on top in Host / Space views
       if (vm.pinnedTabs.length > 0) {
-        const collapsed = !vm.searching && state.collapsed.includes("sec:pinned");
+        const holdsOutsidePinned = Boolean(vm.outsideFilterTabId && vm.pinnedTabs.some((tb) => tb.id === vm.outsideFilterTabId));
+        const collapsed = !vm.searching && !holdsOutsidePinned && state.collapsed.includes("sec:pinned");
         rows.push(
           this.renderSectionHead(t, g, {
             id: "sec-pinned",
@@ -1425,7 +1431,8 @@ export class SidebarBody {
         for (let hi = 0; hi < vm.hostSections.length; hi++) {
           const hSec = vm.hostSections[hi];
           const hostKey = `host:${hSec.host.key}`;
-          const hostCollapsed = !singleHost && !vm.searching && state.collapsed.includes(hostKey);
+          const hostHoldsOutside = Boolean(vm.outsideFilterTabId && hSec.spaces.some((s) => s.tabs.some((tb) => tb.id === vm.outsideFilterTabId)));
+          const hostCollapsed = !singleHost && !vm.searching && !hostHoldsOutside && state.collapsed.includes(hostKey);
           if (!singleHost) {
             rows.push(this.renderHostHead(t, g, hSec.host, hostCollapsed, vm.searching, hi === 0 && vm.pinnedTabs.length === 0));
           }
@@ -1464,18 +1471,6 @@ export class SidebarBody {
         if (e.pressed_button !== "left") this.cancelDrag(cx);
       })
       .when(Boolean(banner), (el) => el.child(banner))
-      .when(Boolean(vm.outsideFilterTab), (el) =>
-        el.child(
-          v_flex()
-            .flex_none()
-            .px(8)
-            .pb(6)
-            .border_b(1)
-            .border_color(g.hairline)
-            .child(div().px(8).pb(3).text_size(11).font_semibold().text_color(g.sectionText).child("Open tab (outside filter)"))
-            .child(this.renderTabRow(t, g, vm.outsideFilterTab, snap, state, vm, { groupKey: "outside", showContext: true, draggable: false }))
-        )
-      )
       .child(
         v_flex()
           .id("ss-scroll-list")

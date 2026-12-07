@@ -55,9 +55,7 @@ function sortTabList(tabs, sortBy) {
   });
 }
 
-function tabMatches(tab, hostSet, statusSet, query) {
-  if (!hostSet.has(tab.hostKey)) return false;
-  if (!statusSet.has(tab.status)) return false;
+function tabMatchesQuery(tab, query) {
   if (!query) return true;
   const hay = [
     tab.title,
@@ -71,6 +69,12 @@ function tabMatches(tab, hostSet, statusSet, query) {
   return hay.includes(query);
 }
 
+function tabMatches(tab, hostSet, statusSet, query) {
+  if (!hostSet.has(tab.hostKey)) return false;
+  if (!statusSet.has(tab.status)) return false;
+  return tabMatchesQuery(tab, query);
+}
+
 export function buildViewModel(snapshot, state, rawQuery = "") {
   const query = String(rawQuery ?? "").trim().toLowerCase();
   const searching = query.length > 0;
@@ -80,7 +84,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
 
   const mode = state.activity ? "activity" : state.groupBy;
   const isActivityMode = mode === "activity" || mode === "status";
-  const showPinnedSection = !isActivityMode || state.showPinnedInActivity !== false;
+  const showPinnedSection = state.showPinnedInActivity !== false;
   const sectionOrder = Array.isArray(state.activitySectionOrder) && state.activitySectionOrder.length
     ? state.activitySectionOrder
     : DEFAULT_ACTIVITY_SECTIONS;
@@ -89,6 +93,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     (state.hostsFilter && state.hostsFilter.length < allHostKeys.length)
     || (state.statusFilter && state.statusFilter.length < STATUS_ORDER.length)
   );
+  const filtering = searching || nonDefaultFilters;
   const hasCustomActivityOrder = sectionOrder.some((id, idx) => id !== DEFAULT_ACTIVITY_SECTIONS[idx]);
   const nonDefaultView = nonDefaultFilters || state.groupBy !== "host" || state.sortBy !== "manual"
     || !state.showPinnedInActivity || hasCustomActivityOrder;
@@ -96,18 +101,39 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   // Effective pinned order across all hosts/spaces
   const effectivePinnedIds = resolveEffectivePinnedIds(snapshot, state);
   const allPinnedSet = new Set(effectivePinnedIds);
+
+  const activeTab = snapshot.activeTabId ? snapshot.tabsById.get(snapshot.activeTabId) : null;
+  const activeIsLiftedPinned = Boolean(activeTab && showPinnedSection && allPinnedSet.has(activeTab.id));
+  const pinnedMatchesFilter = (tab) => (
+    hostSet.has(tab.hostKey)
+    && tabMatchesQuery(tab, query)
+    && (tab.offline ? searching : true)
+  );
+  const activeMatchesFilter = activeTab
+    ? (activeIsLiftedPinned
+        ? pinnedMatchesFilter(activeTab)
+        : tabMatches(activeTab, hostSet, statusSet, query) && (activeTab.offline ? searching : true))
+    : true;
+  const outsideFilterTabId = activeTab && !activeMatchesFilter ? activeTab.id : null;
+
+  // When the Pinned checkbox is enabled, pinned tabs appear in Pinned regardless of unchecked
+  // status checkboxes (still respecting Host filter & search, and always keeping an active pinned tab visible).
   const pinnedTabs = showPinnedSection
     ? effectivePinnedIds
         .map((id) => snapshot.tabsById.get(id))
-        .filter((tab) => tab && tabMatches(tab, hostSet, statusSet, query))
+        .filter((tab) => tab && (pinnedMatchesFilter(tab) || tab.id === activeTab?.id))
     : [];
 
-  // Matching tabs for status/space sections (lift pinned tabs out only when Pinned section is shown)
+  // Matching tabs for status/space sections (lift pinned tabs out only when Pinned section is shown).
+  // An active tab outside the filter stays visible inline in its own group/section rather than in a separate box.
   const unpinnedMatching = [];
   for (const tab of snapshot.tabsById.values()) {
     if (showPinnedSection && allPinnedSet.has(tab.id)) continue;
-    if (tab.settled && !tab.active && tab.status !== "blocked" && tab.status !== "failed" && !searching) continue;
-    if (!tabMatches(tab, hostSet, statusSet, query)) continue;
+    const isActive = tab.id === activeTab?.id;
+    if (!isActive) {
+      if (tab.settled && tab.status !== "blocked" && tab.status !== "failed" && !searching) continue;
+      if (!tabMatches(tab, hostSet, statusSet, query)) continue;
+    }
     unpinnedMatching.push(tab);
   }
 
@@ -159,55 +185,57 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   } else if (mode === "space") {
     for (const sp of snapshot.spaces) {
       const host = snapshot.hostsByKey.get(sp.hostKey);
-      if (!host || !hostSet.has(host.key)) continue;
-      if (!host.online && !searching) continue;
+      if (!host) continue;
+      const holdsActiveUnpinned = Boolean(activeTab && !activeIsLiftedPinned && sp.id === activeTab.spaceId);
+      if (!hostSet.has(host.key) && !holdsActiveUnpinned) continue;
+      if (!host.online && !searching && !holdsActiveUnpinned) continue;
       const rawTabs = sp.tabIds.map((id) => snapshot.tabsById.get(id)).filter(Boolean);
       const visibleTabs = sortTabList(
-        rawTabs.filter((t) => !allPinnedSet.has(t.id) && tabMatches(t, hostSet, statusSet, query) && (!t.settled || t.active || searching)),
+        rawTabs.filter((t) => (
+          (!showPinnedSection || !allPinnedSet.has(t.id))
+          && ((tabMatches(t, hostSet, statusSet, query) && (!t.settled || searching)) || t.id === activeTab?.id)
+        )),
         state.sortBy
       );
-      if (searching && !visibleTabs.length) continue;
+      if (filtering && !visibleTabs.length) continue;
       spaceSections.push({
         space: sp,
         host,
         tabs: visibleTabs,
-        allPinned: rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
+        allPinned: showPinnedSection && rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
       });
     }
   } else {
     // Group by Host -> 1:1 Herdr Spaces -> Tabs
     for (const host of snapshot.hosts) {
-      if (!hostSet.has(host.key)) continue;
-      if (!host.online && !searching) continue;
+      const holdsActiveUnpinnedHost = Boolean(activeTab && !activeIsLiftedPinned && host.key === activeTab.hostKey);
+      if (!hostSet.has(host.key) && !holdsActiveUnpinnedHost) continue;
+      if (!host.online && !searching && !holdsActiveUnpinnedHost) continue;
       const hostSpaces = [];
       let hostTabMatches = 0;
       for (const sp of snapshot.spaces) {
         if (sp.hostKey !== host.key) continue;
         const rawTabs = sp.tabIds.map((id) => snapshot.tabsById.get(id)).filter(Boolean);
         const visibleTabs = sortTabList(
-          rawTabs.filter((t) => !allPinnedSet.has(t.id) && tabMatches(t, hostSet, statusSet, query) && (!t.settled || t.active || searching)),
+          rawTabs.filter((t) => (
+            (!showPinnedSection || !allPinnedSet.has(t.id))
+            && ((tabMatches(t, hostSet, statusSet, query) && (!t.settled || searching)) || t.id === activeTab?.id)
+          )),
           state.sortBy
         );
-        if (searching && !visibleTabs.length) continue;
+        if (filtering && !visibleTabs.length) continue;
         hostTabMatches += visibleTabs.length;
         hostSpaces.push({
           space: sp,
           host,
           tabs: visibleTabs,
-          allPinned: rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
+          allPinned: showPinnedSection && rawTabs.length > 0 && visibleTabs.length === 0 && rawTabs.every((t) => allPinnedSet.has(t.id)),
         });
       }
-      if (searching && hostTabMatches === 0) continue;
+      if (filtering && hostTabMatches === 0) continue;
       hostSections.push({ host, spaces: hostSpaces });
     }
   }
-
-  // Check if active tab is hidden by active filters/search -> sticky "Open tab (outside filter)"
-  const activeTab = snapshot.activeTabId ? snapshot.tabsById.get(snapshot.activeTabId) : null;
-  const activeIsVisible = activeTab
-    ? tabMatches(activeTab, hostSet, statusSet, query) && (activeTab.offline ? searching : true)
-    : true;
-  const outsideFilterTab = activeTab && !activeIsVisible ? activeTab : null;
 
   // Build agent navigation order for Herdr's setAgentOrder() matching visual sidebar order
   const agentNavOrder = [];
@@ -296,7 +324,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     spaceSections,
     hostSections,
     disconnectedHosts,
-    outsideFilterTab,
+    outsideFilterTabId,
     attentionTabs,
     agentNavOrder,
     totalVisibleTabs,

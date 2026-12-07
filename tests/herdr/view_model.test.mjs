@@ -149,29 +149,96 @@ test("Activity view honors showPinnedInActivity toggle and custom dragged sectio
     ]
   );
 
-  // 3. Normal Host view still shows Pinned even when showPinnedInActivity is false
-  const normalWithActPinnedOff = buildViewModel(
+  // 3. Unchecking Pinned hides the Pinned section in Host view too, returning pinned tabs to their Spaces
+  const normalWithPinnedOff = buildViewModel(
     snap,
     normalizeState({ pinnedTabIds: ["t-shell", "t-dev"], activity: false, showPinnedInActivity: false }),
     ""
   );
-  assert.deepEqual(normalWithActPinnedOff.pinnedTabs.map((t) => t.id), ["t-shell", "t-dev"]);
+  assert.deepEqual(normalWithPinnedOff.pinnedTabs, []);
+  assert.deepEqual(
+    normalWithPinnedOff.hostSections[0].spaces[0].tabs.map((t) => t.id),
+    ["t-cicd", "t-dev", "t-shell"]
+  );
 });
 
-test("filtering hides active tab into outsideFilterTab and search highlights substrings", () => {
+test("filtering hides empty groups, keeps checked Pinned tabs visible, and shows active outside-filter tab in its own group", () => {
+  // 1. Status filter to blocked+failed with Pinned checked:
+  //    - Pinned tabs (including Idle t-shell) stay in Pinned and do not duplicate into Spaces
+  //    - Active tab t-cicd (Working, outside filter) appears inline in its own Space (sp-cicd)
+  //    - Spaces with zero visible tabs are omitted (not shown as empty "No tabs" groups)
+  const { snap: statusSnap, state: statusState } = makeFixtureSnapshot({
+    pinnedTabIds: ["t-shell", "t-dev"],
+    statusFilter: ["blocked", "failed"],
+    showPinnedInActivity: true,
+    activity: false,
+  });
+  const statusVm = buildViewModel(statusSnap, statusState, "");
+  assert.deepEqual(statusVm.pinnedTabs.map((t) => t.id), ["t-shell", "t-dev"]);
+  assert.equal(statusVm.outsideFilterTabId, "t-cicd");
+  assert.deepEqual(
+    statusVm.hostSections.map((h) => [h.host.key, h.spaces.map((s) => [s.space.id, s.tabs.map((t) => t.id)])]),
+    [
+      ["local", [["sp-cicd", ["t-cicd"]]]],
+      ["hetzner-devbox", [["sp-remote", ["t-fail"]]]],
+    ]
+  );
+
+  // When active tab matches filter (t-fail), sp-cicd has 0 matching unpinned tabs and disappears completely!
+  const activeFailSnap = { ...statusSnap, activeTabId: "t-fail" };
+  const prunedVm = buildViewModel(activeFailSnap, statusState, "");
+  assert.equal(prunedVm.outsideFilterTabId, null);
+  assert.deepEqual(prunedVm.pinnedTabs.map((t) => t.id), ["t-shell", "t-dev"]);
+  assert.deepEqual(
+    prunedVm.hostSections.map((h) => [h.host.key, h.spaces.map((s) => [s.space.id, s.tabs.map((t) => t.id)])]),
+    [["hetzner-devbox", [["sp-remote", ["t-fail"]]]]]
+  );
+
+  // 2. Host filter hides unmatched hosts except the active tab's own host/space
   const { snap, state } = makeFixtureSnapshot({
     hostsFilter: ["hetzner-devbox"],
   });
   const vm = buildViewModel(snap, state, "");
-  assert.equal(vm.outsideFilterTab?.id, "t-cicd");
   assert.equal(vm.nonDefaultFilters, true);
+  assert.equal(vm.outsideFilterTabId, "t-cicd");
+  assert.deepEqual(
+    vm.hostSections.map((h) => [h.host.key, h.spaces.map((s) => [s.space.id, s.tabs.map((t) => t.id)])]),
+    [
+      ["local", [["sp-cicd", ["t-cicd"]]]],
+      ["hetzner-devbox", [["sp-remote", ["t-eval", "t-fail"]]]],
+    ]
+  );
 
-  // Search matches across title/space/host/program and highlights match
+  // 3. Activity view keeps active outside-filter tab inline in its status section
+  // (t-dev has agentPinned: true in fixture, so both t-shell and t-dev lift into Pinned with zero duplication)
+  const { snap: actSnap, state: actState } = makeFixtureSnapshot({
+    pinnedTabIds: ["t-shell"],
+    statusFilter: ["blocked", "failed"],
+    showPinnedInActivity: true,
+    activity: true,
+  });
+  const actVm = buildViewModel(actSnap, actState, "");
+  assert.equal(actVm.outsideFilterTabId, "t-cicd");
+  assert.deepEqual(
+    actVm.activitySections.map((s) => [s.id, s.tabs.map((t) => t.id)]),
+    [
+      ["pinned", ["t-shell", "t-dev"]],
+      ["failed", ["t-fail"]],
+      ["working", ["t-cicd"]],
+    ]
+  );
+
+  // 4. Search matches across title/space/host/program/branch, keeps active tab in its own space, and highlights matches
   const allState = normalizeState({});
   const searched = buildViewModel(snap, allState, "eval");
-  assert.equal(searched.outsideFilterTab?.id, "t-cicd");
-  assert.equal(searched.hostSections.length, 1);
-  assert.equal(searched.hostSections[0].host.key, "hetzner-devbox");
+  assert.equal(searched.outsideFilterTabId, "t-cicd");
+  assert.deepEqual(
+    searched.hostSections.map((h) => [h.host.key, h.spaces.map((s) => [s.space.id, s.tabs.map((t) => t.id)])]),
+    [
+      ["local", [["sp-cicd", ["t-cicd"]]]],
+      ["hetzner-devbox", [["sp-remote", ["t-eval", "t-fail"]]]],
+    ]
+  );
 
   assert.deepEqual(splitHighlightSegments("Eval matrix", "eval"), [
     { text: "Eval", match: true },
