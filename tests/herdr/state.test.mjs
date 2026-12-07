@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_STATE,
+  DEFAULT_ACTIVITY_SECTIONS,
   STATUS_ORDER,
   normalizeState,
   toggleHostFilter,
   setHostPreset,
   toggleStatusFilter,
   setStatusPreset,
+  togglePinnedInActivity,
+  reorderActivitySections,
   setGroupingMode,
   toggleActivityMode,
   togglePinInState,
@@ -116,7 +119,8 @@ test("host and status filters enforce at-least-one selected invariant", () => {
   assert.equal(s.hostsFilter, null);
 
   // Status filter
-  s = setStatusPreset(s, "attention");
+  s = toggleStatusFilter(s, "working");
+  s = toggleStatusFilter(s, "idle");
   assert.deepEqual(s.statusFilter, ["blocked", "failed", "done"]);
   s = toggleStatusFilter(s, "done");
   s = toggleStatusFilter(s, "failed");
@@ -124,10 +128,39 @@ test("host and status filters enforce at-least-one selected invariant", () => {
   // Cannot deselect last status
   s = toggleStatusFilter(s, "blocked");
   assert.deepEqual(s.statusFilter, ["blocked"]);
-  // Resetting to all returns null
+  // Hiding Pinned in Activity view and resetting via "all" restores both statuses and Pinned
+  s = togglePinnedInActivity(s);
+  assert.equal(s.showPinnedInActivity, false);
   s = setStatusPreset(s, "all");
   assert.equal(s.statusFilter, null);
+  assert.equal(s.showPinnedInActivity, true);
   assert.equal(STATUS_ORDER.length, 5);
+});
+
+test("activity section visibility and drag reorder normalize and persist cleanly", () => {
+  let s = normalizeState({
+    showPinnedInActivity: false,
+    activitySectionOrder: ["blocked", "bogus", "blocked", "pinned"],
+  });
+  assert.equal(s.showPinnedInActivity, false);
+  assert.deepEqual(s.activitySectionOrder, ["blocked", "pinned", "failed", "working", "done", "idle"]);
+
+  // Drag pinned to the end (after idle)
+  s = reorderActivitySections(s, "pinned", "idle", true);
+  assert.deepEqual(s.activitySectionOrder, ["blocked", "failed", "working", "done", "idle", "pinned"]);
+
+  // Drag working above blocked
+  s = reorderActivitySections(s, "working", "blocked", false);
+  assert.deepEqual(s.activitySectionOrder, ["working", "blocked", "failed", "done", "idle", "pinned"]);
+
+  // Unknown section ID or self-drop is a safe no-op
+  assert.deepEqual(reorderActivitySections(s, "bogus", "blocked", false), s);
+  assert.deepEqual(reorderActivitySections(s, "blocked", "blocked", true), s);
+
+  // Default order starts with pinned followed by STATUS_ORDER
+  assert.deepEqual(DEFAULT_ACTIVITY_SECTIONS, ["pinned", ...STATUS_ORDER]);
+  assert.deepEqual(normalizeState(null).activitySectionOrder, DEFAULT_ACTIVITY_SECTIONS);
+  assert.equal(normalizeState(null).showPinnedInActivity, true);
 });
 
 test("pinning, unpinning, and manual pinned reordering preserve order", () => {

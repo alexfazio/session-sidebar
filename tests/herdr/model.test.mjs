@@ -7,8 +7,10 @@ import {
   cleanAgentTitle,
   formatAge,
   formatGitTail,
+  formatTabPath,
   formatTabTooltip,
   secondaryTabPanes,
+  shortCwd,
   updateHostCache,
 } from "../../herdr/mods/session-sidebar/lib/model.js";
 import { normalizeState, markTabSeenInState } from "../../herdr/mods/session-sidebar/lib/state.js";
@@ -33,6 +35,40 @@ test("formatGitTail omits default branches and redundant names", () => {
   assert.equal(formatGitTail("cicd", { name: "cicd", branch: "main", ahead: 0, behind: 0 }), "");
   assert.equal(formatGitTail("cicd", { name: "paradigma", branch: "alexfazio/CICD-623", ahead: 2, behind: 1 }), "paradigma · alexfazio/CICD-623 ↑2 ↓1");
   assert.equal(formatGitTail("herdr-mod", { name: "session-sidebar", branch: "herdr-mod", ahead: 1, behind: 0 }), "session-sidebar ↑1");
+});
+
+test("shortCwd collapses local and remote POSIX home prefixes and strips trailing slashes", () => {
+  assert.equal(shortCwd("/Users/alex/GitHub/paradigma/staging", "/Users/alex"), "~/GitHub/paradigma/staging");
+  assert.equal(shortCwd("/Users/alex/", "/Users/alex"), "~");
+  assert.equal(shortCwd("/home/alex/.omp/wt/alex-FLY-2987-9ffcce8", "/Users/alex"), "~/.omp/wt/alex-FLY-2987-9ffcce8");
+  assert.equal(shortCwd("/home/alex", "/Users/alex"), "~");
+  assert.equal(shortCwd("/Users/remote/work/app/", ""), "~/work/app");
+  assert.equal(shortCwd("/repo/paradigma/", "/Users/alex"), "/repo/paradigma");
+  assert.equal(shortCwd("/", "/Users/alex"), "/");
+  assert.equal(shortCwd("~/bench", "/Users/alex"), "~/bench");
+  assert.equal(shortCwd("", "/Users/alex"), "");
+});
+
+test("formatTabPath returns shortened working directory unless title already includes a path", () => {
+  assert.equal(
+    formatTabPath({ title: "FLY-4335", folder: "/home/alex/.omp/wt/alex-FLY-2987-9ffcce8" }, "/Users/alex"),
+    "~/.omp/wt/alex-FLY-2987-9ffcce8"
+  );
+  assert.equal(
+    formatTabPath({ title: "DEV-1435", folder: "/Users/alex/GitHub/paradigma/staging" }, "/Users/alex"),
+    "~/GitHub/paradigma/staging"
+  );
+  assert.equal(
+    formatTabPath({ title: "Antigravity ~/GitHub/paradigma/staging", folder: "/Users/alex/GitHub/paradigma/staging" }, "/Users/alex"),
+    ""
+  );
+  assert.equal(
+    formatTabPath({ title: "/repo/paradigma", folder: "/repo/paradigma" }, "/Users/alex"),
+    ""
+  );
+  assert.equal(formatTabPath({ title: "~", folder: "/Users/alex" }, "/Users/alex"), "");
+  assert.equal(formatTabPath({ title: "zsh", folder: "/Users/alex" }, "/Users/alex"), "~");
+  assert.equal(formatTabPath({ title: "CICD-430", folder: "" }, "/Users/alex"), "");
 });
 
 test("buildSnapshot normalizes multi-pane tabs, error -> failed status, seen clearing, and flat space order", () => {
@@ -114,6 +150,7 @@ test("buildSnapshot normalizes multi-pane tabs, error -> failed status, seen cle
   assert.equal(splitTab.status, "blocked");
   assert.equal(splitTab.summary, "Waiting for schema approval");
   assert.equal(splitTab.agentPinned, true);
+  assert.equal(splitTab.displayPath, "/repo/paradigma");
   assert.deepEqual(secondaryTabPanes(splitTab).map((p) => p.id), ["p2"]);
   assert.equal(
     formatTabTooltip(splitTab),
@@ -197,5 +234,6 @@ test("updateHostCache and buildSnapshot preserve dimmed cached spaces/tabs for u
   assert.equal(offlineSnap.spaces.length, 1);
   assert.equal(offlineSnap.spaces[0].offline, true);
   assert.equal(offlineSnap.tabsById.get("gpu/t1").offline, true);
+  assert.equal(offlineSnap.tabsById.get("gpu/t1").displayPath, "~/bench");
   assert.equal(offlineSnap.hosts[0].key, LOCAL_HOST_KEY);
 });

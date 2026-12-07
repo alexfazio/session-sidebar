@@ -287,7 +287,7 @@ export async function fetchCoreMachines() {
   }
 }
 
-export function openViewMenu(at = { x: 162, y: 42 }) {
+export function openViewMenu(at = { x: 162, y: 46 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
@@ -298,7 +298,7 @@ export function openViewMenu(at = { x: 162, y: 42 }) {
   });
 }
 
-export function openStatusFilterMenu(at = { x: 204, y: 42 }) {
+export function openStatusFilterMenu(at = { x: 204, y: 46 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
@@ -309,7 +309,7 @@ export function openStatusFilterMenu(at = { x: 204, y: 42 }) {
   });
 }
 
-export function openInboxPopover(at = { x: 238, y: 42 }) {
+export function openInboxPopover(at = { x: 238, y: 46 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",

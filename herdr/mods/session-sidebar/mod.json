@@ -11,6 +11,9 @@
     { "title": "Session Sidebar: Previous attention tab", "command": "session-sidebar.prev_attention", "keywords": "blocked failed waiting prev" },
     { "title": "Session Sidebar: Collapse or expand all spaces", "command": "session-sidebar.toggle_collapse_all", "keywords": "fold groups spaces" },
     { "title": "Session Sidebar: Reopen last closed tab", "command": "session-sidebar.reopen_closed", "keywords": "undo tab restore" },
-    { "title": "Session Sidebar: Fold or expand sidebar rail", "command": "session-sidebar.toggle_rail", "keywords": "rail collapse width" }
+    { "title": "Session Sidebar: Fold or expand sidebar rail", "command": "session-sidebar.toggle_rail", "keywords": "rail collapse width" },
+    { "title": "Session Sidebar: Zoom terminal text in", "command": "session-sidebar.font_zoom_in", "keywords": "zoom font bigger terminal" },
+    { "title": "Session Sidebar: Zoom terminal text out", "command": "session-sidebar.font_zoom_out", "keywords": "zoom font smaller terminal" },
+    { "title": "Session Sidebar: Reset terminal text size", "command": "session-sidebar.font_zoom_reset", "keywords": "zoom font reset default terminal" }
   ]
 }

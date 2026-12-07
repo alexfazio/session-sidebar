@@ -76,10 +76,29 @@ export function formatGitTail(spaceName, git) {
 }
 
 export function shortCwd(cwd, homeDir = "") {
-  if (!cwd) return "";
-  if (homeDir && cwd === homeDir) return "~";
-  if (homeDir && cwd.startsWith(homeDir + "/")) return "~" + cwd.slice(homeDir.length);
-  return cwd;
+  const raw = String(cwd ?? "").trim();
+  if (!raw) return "";
+  const clean = raw.replace(/\/+$/, "") || "/";
+  const cleanHome = String(homeDir ?? "").trim().replace(/\/+$/, "");
+  if (cleanHome && clean === cleanHome) return "~";
+  if (cleanHome && clean.startsWith(cleanHome + "/")) return "~" + clean.slice(cleanHome.length);
+  if (/^\/(?:Users|home)\/[^/]+(?:\/|$)/.test(clean)) {
+    return clean.replace(/^\/(?:Users|home)\/[^/]+/, "~");
+  }
+  return clean;
+}
+
+export function formatTabPath(tab, homeDir = "") {
+  const folder = shortCwd(tab?.folder ?? tab?.leadPane?.cwd ?? "", homeDir);
+  if (!folder) return "";
+  const title = String(tab?.title ?? "").trim();
+  if (title) {
+    const lowTitle = title.toLowerCase();
+    const lowFolder = folder.toLowerCase();
+    if (lowTitle === lowFolder || lowTitle.includes(lowFolder)) return "";
+    if (/^(?:~\/|\/|[A-Za-z]:\\)|(?:^|\s)~\//.test(title)) return "";
+  }
+  return folder;
 }
 
 export function secondaryTabPanes(tab) {
@@ -347,6 +366,7 @@ export function buildSnapshot({
       const maxSeq = normPanes.reduce((m, p) => Math.max(m, p.seq), 0);
 
       const isActive = Boolean(rawSpace.active && rawTab.active) || focused?.tab === rawTab.id;
+      const folder = leadPane?.cwd || rawSpace.folder || "";
       const tabObj = {
         id: rawTab.id,
         spaceId: rawSpace.id,
@@ -371,7 +391,8 @@ export function buildSnapshot({
         leadPane,
         agentAddresses,
         agentPinned,
-        folder: leadPane?.cwd || rawSpace.folder || "",
+        folder,
+        displayPath: formatTabPath({ title, folder }, homeDir),
         branch: leadPane?.branch || rawSpace.branch || null,
         offline: host ? !host.online : false,
       };
@@ -409,6 +430,8 @@ export function buildSnapshot({
       const tabIds = [];
       for (const ct of cs.tabs ?? []) {
         if (!ct?.id || tabsById.has(ct.id)) continue;
+        const cachedTitle = ct.title ?? ct.name ?? "Tab";
+        const cachedFolder = ct.folder ?? cs.folder ?? "";
         const tabObj = {
           id: ct.id,
           spaceId: cs.id,
@@ -419,7 +442,7 @@ export function buildSnapshot({
           index: ct.index ?? 1,
           name: ct.name ?? ct.title ?? "Tab",
           named: true,
-          title: ct.title ?? ct.name ?? "Tab",
+          title: cachedTitle,
           active: false,
           settled: false,
           zoomed: false,
@@ -434,10 +457,10 @@ export function buildSnapshot({
             tabId: ct.id,
             terminal: null,
             mod: null,
-            title: ct.title ?? ct.name ?? "Tab",
+            title: cachedTitle,
             rawTitle: "",
             name: null,
-            cwd: cs.folder ?? "",
+            cwd: cachedFolder,
             branch: cs.branch ?? null,
             program: ct.program ?? null,
             status: "idle",
@@ -454,7 +477,8 @@ export function buildSnapshot({
           leadPane: null,
           agentAddresses: [],
           agentPinned: false,
-          folder: cs.folder ?? "",
+          folder: cachedFolder,
+          displayPath: formatTabPath({ title: cachedTitle, folder: cachedFolder }, homeDir),
           branch: cs.branch ?? null,
           offline: true,
         };
@@ -523,6 +547,7 @@ export function updateHostCache(prevCache, snapshot, now = Date.now()) {
           index: t.index,
           name: t.name,
           title: t.title,
+          folder: t.folder,
           updatedAt: t.updatedAt,
           program: t.leadPane?.program ? {
             key: t.leadPane.program.key,

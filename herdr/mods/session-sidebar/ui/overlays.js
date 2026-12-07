@@ -29,6 +29,7 @@ import {
   secondaryTabPanes,
 } from "../lib/model.js";
 import {
+  DEFAULT_ACTIVITY_SECTIONS,
   GROUP_MODES,
   SORT_MODES,
   SORT_SHORT_LABELS,
@@ -42,6 +43,7 @@ import {
   setStatusPreset,
   toggleCollapseAllSpaces,
   toggleHostFilter,
+  togglePinnedInActivity,
   toggleStatusFilter,
   toggleTopbarItem,
 } from "../lib/state.js";
@@ -184,11 +186,16 @@ export class SidebarOverlay {
     const activeStatuses = new Set(state.statusFilter ?? STATUS_ORDER);
     const activeGroup = state.activity ? "status" : state.groupBy;
     const hostVal = activeHosts.size === allHostKeys.length ? "All" : `${activeHosts.size}/${allHostKeys.length}`;
-    const statusVal = activeStatuses.size === STATUS_ORDER.length ? "All" : `${activeStatuses.size}/${STATUS_ORDER.length}`;
+    const totalStatusChoices = STATUS_ORDER.length + 1;
+    const checkedStatusChoices = activeStatuses.size + (state.showPinnedInActivity ? 1 : 0);
+    const statusVal = checkedStatusChoices === totalStatusChoices ? "All" : `${checkedStatusChoices}/${totalStatusChoices}`;
     const spaceIds = snap.spaces.map((sp) => sp.id);
     const allCollapsed = spaceIds.length > 0 && spaceIds.every((id) => state.collapsed.includes(`space:${id}`));
+    const hasCustomActivityOrder = (state.activitySectionOrder ?? DEFAULT_ACTIVITY_SECTIONS)
+      .some((id, idx) => id !== DEFAULT_ACTIVITY_SECTIONS[idx]);
     const hasNonDefaults = state.groupBy !== "host" || state.sortBy !== "manual" || state.activity
-      || state.hostsFilter !== null || state.statusFilter !== null;
+      || state.hostsFilter !== null || state.statusFilter !== null
+      || !state.showPinnedInActivity || hasCustomActivityOrder;
 
     const setTab = (tab, cx) => {
       if (this.viewTab === tab) return;
@@ -265,7 +272,7 @@ export class SidebarOverlay {
         },
       }))
       .child(menuRow(t, "vf-reset", {
-        icon: chromeIcon("x", 14),
+        icon: ownIcon("xmark", 13.5),
         label: "Reset to defaults",
         disabled: !hasNonDefaults,
         onClick: () => {
@@ -276,6 +283,8 @@ export class SidebarOverlay {
             activity: false,
             hostsFilter: null,
             statusFilter: null,
+            showPinnedInActivity: true,
+            activitySectionOrder: [...DEFAULT_ACTIVITY_SECTIONS],
           }));
         },
       }));
@@ -332,7 +341,7 @@ export class SidebarOverlay {
         }),
       ];
     } else {
-      rightItems = this.buildStatusRows(t, activeStatuses);
+      rightItems = this.buildStatusRows(t, state, activeStatuses);
     }
 
     const needsScroll = rightItems.length > 8;
@@ -360,18 +369,33 @@ export class SidebarOverlay {
       .child(rightCol);
   }
 
-  buildStatusRows(t, activeStatuses) {
+  buildStatusRows(t, state, activeStatuses) {
+    const g = glassPalette(t);
+    const allChecked = activeStatuses.size === STATUS_ORDER.length && state.showPinnedInActivity;
     return [
       menuRow(t, "st-all", {
         label: "All statuses",
-        checked: activeStatuses.size === STATUS_ORDER.length,
+        checked: allChecked,
         onClick: () => updateState((s) => setStatusPreset(s, "all")),
       }),
-      menuRow(t, "st-attn", {
-        label: "Attention only",
-        onClick: () => updateState((s) => setStatusPreset(s, "attention")),
-      }),
       div().mx(7).my(4).h(1).flex_none().bg(t.border),
+      h_flex()
+        .id("st-chk-pinned")
+        .w_full()
+        .h(31)
+        .px(8)
+        .gap(9)
+        .rounded(7)
+        .flex_none()
+        .items_center()
+        .text_size(12.8)
+        .text_color(t.foreground)
+        .hover((s) => s.bg(t.hover))
+        .cursor_pointer()
+        .on_click(() => updateState((s) => togglePinnedInActivity(s)))
+        .child(menuCheckbox(t, state.showPinnedInActivity))
+        .child(div().flex_1().min_w(0).truncate().child("Pinned"))
+        .child(ownIcon("star-fill", 12.5).text_color(g.sectionText)),
       ...STATUS_ORDER.map((st) => {
         const checked = activeStatuses.has(st);
         return h_flex()
@@ -409,7 +433,7 @@ export class SidebarOverlay {
         if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
       })
       .child(div().px(8).pt(4).pb(6).text_size(11).font_medium().text_color(t.dim).child("Status filter"))
-      .children(this.buildStatusRows(t, activeStatuses));
+      .children(this.buildStatusRows(t, state, activeStatuses));
   }
 
   renderInbox(t) {
@@ -549,7 +573,7 @@ export class SidebarOverlay {
                         cx.stop_propagation();
                         markTabSeen(tab);
                       })
-                      .child(chromeIcon("x", 12))
+                      .child(ownIcon("xmark", 11.5))
                   )
                 );
             }))
@@ -659,7 +683,7 @@ export class SidebarOverlay {
 
       items = [
         { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
-        { label: pinned ? "Unpin" : "Pin to top", icon: chromeIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => toggleTabPin(tab, vm.effectivePinnedIds) },
+        { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => toggleTabPin(tab, vm.effectivePinnedIds) },
         ...(tab.status === "done" || tab.status === "failed"
           ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 14), hint: shortcutHint("session-sidebar.mark_seen"), action: () => markTabSeen(tab) }]
           : []),
@@ -667,8 +691,8 @@ export class SidebarOverlay {
         { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
         { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: !onDown || tab.offline, action: onDown ?? (() => {}) },
         null,
-        { label: "Close other tabs in space", icon: chromeIcon("x", 14), disabled: sp.tabIds.length <= 1 || tab.offline, action: () => closeOtherTabsWithConfirm(sp, tab.id, snap) },
-        { label: "Close tab", icon: chromeIcon("x", 14), danger: true, disabled: tab.offline, action: () => closeTabWithConfirm(tab) },
+        { label: "Close other tabs in space", icon: ownIcon("xmark", 13.5), disabled: sp.tabIds.length <= 1 || tab.offline, action: () => closeOtherTabsWithConfirm(sp, tab.id, snap) },
+        { label: "Close tab", icon: ownIcon("xmark", 13.5), danger: true, disabled: tab.offline, action: () => closeTabWithConfirm(tab) },
       ];
     } else if (kind === "space") {
       const sp = snap.spacesById.get(this.options.spaceId);
@@ -691,7 +715,7 @@ export class SidebarOverlay {
       });
 
       items = [
-        { label: "New tab", icon: chromeIcon("plus", 14), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) },
+        { label: "New tab", icon: ownIcon("plus", 14), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) },
         { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("space.rename"), disabled: sp.offline, action: () => run("space.rename", { id: sp.id }) },
         ...(this.gitKind ? [worktreeAction("New worktree", "new"), worktreeAction("Open worktree", "open")] : []),
         ...(this.gitKind === "linked" ? [worktreeAction("Remove worktree", "remove")] : []),
@@ -701,7 +725,7 @@ export class SidebarOverlay {
         { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: downIndex === null || sp.offline, action: () => { if (downIndex !== null) run("space.move", { id: sp.id, index: downIndex }); } },
         { label: "Collapse other spaces", icon: chromeIcon("layers", 14), action: () => updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))) },
         null,
-        { label: "Close space", icon: chromeIcon("x", 14), danger: true, disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
+        { label: "Close space", icon: ownIcon("xmark", 13.5), danger: true, disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
       ];
     } else if (kind === "host") {
       const host = snap.hostsByKey.get(this.options.hostKey);
@@ -712,7 +736,7 @@ export class SidebarOverlay {
       ];
     } else if (kind === "pinned") {
       items = [
-        { label: "Unpin all", icon: chromeIcon("pin-off", 14), disabled: vm.effectivePinnedIds.length === 0, action: () => unpinAllTabs(snap) },
+        { label: "Unpin all", icon: ownIcon("pin-off", 14), disabled: vm.effectivePinnedIds.length === 0, action: () => unpinAllTabs(snap) },
       ];
     } else if (kind === "machines") {
       const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
@@ -728,7 +752,7 @@ export class SidebarOverlay {
           },
         })),
         null,
-        { label: "Add machine", icon: chromeIcon("plus", 14), action: () => run("mod.open", { name: "machine-add" }) },
+        { label: "Add machine", icon: ownIcon("plus", 14), action: () => run("mod.open", { name: "machine-add" }) },
         { label: "Manage machines", icon: ownIcon("gear", 14), action: () => run("app.settings", { section: "machines" }) },
       ];
     } else if (kind === "topbar") {

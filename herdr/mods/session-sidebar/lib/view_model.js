@@ -1,7 +1,7 @@
 // Pure sidebar view-model projection: Pinned, Host/Space/Status/Activity sections,
 // filters, search match segments, attention queue, agent order, and 1:1 Space reorder helpers.
 
-import { STATUS_META, STATUS_ORDER } from "./state.js";
+import { DEFAULT_ACTIVITY_SECTIONS, STATUS_META, STATUS_ORDER } from "./state.js";
 
 export function splitHighlightSegments(text, query) {
   const str = String(text ?? "");
@@ -78,23 +78,34 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   const hostSet = new Set(state.hostsFilter ?? allHostKeys);
   const statusSet = new Set(state.statusFilter ?? STATUS_ORDER);
 
+  const mode = state.activity ? "activity" : state.groupBy;
+  const isActivityMode = mode === "activity" || mode === "status";
+  const showPinnedSection = !isActivityMode || state.showPinnedInActivity !== false;
+  const sectionOrder = Array.isArray(state.activitySectionOrder) && state.activitySectionOrder.length
+    ? state.activitySectionOrder
+    : DEFAULT_ACTIVITY_SECTIONS;
+
   const nonDefaultFilters = Boolean(
     (state.hostsFilter && state.hostsFilter.length < allHostKeys.length)
     || (state.statusFilter && state.statusFilter.length < STATUS_ORDER.length)
   );
-  const nonDefaultView = nonDefaultFilters || state.groupBy !== "host" || state.sortBy !== "manual";
+  const hasCustomActivityOrder = sectionOrder.some((id, idx) => id !== DEFAULT_ACTIVITY_SECTIONS[idx]);
+  const nonDefaultView = nonDefaultFilters || state.groupBy !== "host" || state.sortBy !== "manual"
+    || !state.showPinnedInActivity || hasCustomActivityOrder;
 
   // Effective pinned order across all hosts/spaces
   const effectivePinnedIds = resolveEffectivePinnedIds(snapshot, state);
   const allPinnedSet = new Set(effectivePinnedIds);
-  const pinnedTabs = effectivePinnedIds
-    .map((id) => snapshot.tabsById.get(id))
-    .filter((tab) => tab && tabMatches(tab, hostSet, statusSet, query));
+  const pinnedTabs = showPinnedSection
+    ? effectivePinnedIds
+        .map((id) => snapshot.tabsById.get(id))
+        .filter((tab) => tab && tabMatches(tab, hostSet, statusSet, query))
+    : [];
 
-  // Unpinned matching tabs (settled tabs stay hidden unless active, blocked/failed, or searching)
+  // Matching tabs for status/space sections (lift pinned tabs out only when Pinned section is shown)
   const unpinnedMatching = [];
   for (const tab of snapshot.tabsById.values()) {
-    if (allPinnedSet.has(tab.id)) continue;
+    if (showPinnedSection && allPinnedSet.has(tab.id)) continue;
     if (tab.settled && !tab.active && tab.status !== "blocked" && tab.status !== "failed" && !searching) continue;
     if (!tabMatches(tab, hostSet, statusSet, query)) continue;
     unpinnedMatching.push(tab);
@@ -111,22 +122,39 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
 
   const disconnectedHosts = snapshot.hosts.filter((h) => !h.online && hostSet.has(h.key));
 
-  const mode = state.activity ? "activity" : state.groupBy;
+  const activitySections = [];
   const statusSections = [];
   const spaceSections = [];
   const hostSections = [];
 
-  if (mode === "activity" || mode === "status") {
+  if (isActivityMode) {
     const sortKind = mode === "activity" && state.sortBy === "manual" ? "updated" : state.sortBy;
-    for (const st of STATUS_ORDER) {
-      const items = sortTabList(unpinnedMatching.filter((t) => t.status === st), sortKind);
+    for (const secId of sectionOrder) {
+      if (secId === "pinned") {
+        if (!showPinnedSection || !pinnedTabs.length) continue;
+        activitySections.push({
+          id: "pinned",
+          kind: "pinned",
+          key: "sec:pinned",
+          label: "Pinned",
+          tabs: pinnedTabs,
+        });
+        continue;
+      }
+      const meta = STATUS_META[secId];
+      if (!meta) continue;
+      const items = sortTabList(unpinnedMatching.filter((t) => t.status === secId), sortKind);
       if (!items.length) continue;
-      statusSections.push({
-        key: `status:${st}`,
-        status: st,
-        label: STATUS_META[st].label,
+      const sec = {
+        id: secId,
+        kind: "status",
+        key: `status:${secId}`,
+        status: secId,
+        label: meta.label,
         tabs: items,
-      });
+      };
+      statusSections.push(sec);
+      activitySections.push(sec);
     }
   } else if (mode === "space") {
     for (const sp of snapshot.spaces) {
@@ -192,19 +220,22 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
       }
     }
   };
-  pinnedTabs.forEach(collectAgents);
-  if (mode === "activity" || mode === "status") {
-    statusSections.forEach((sec) => sec.tabs.forEach(collectAgents));
-  } else if (mode === "space") {
-    spaceSections.forEach((sec) => sec.tabs.forEach(collectAgents));
+  if (isActivityMode) {
+    activitySections.forEach((sec) => sec.tabs.forEach(collectAgents));
   } else {
-    hostSections.forEach((h) => h.spaces.forEach((sec) => sec.tabs.forEach(collectAgents)));
+    pinnedTabs.forEach(collectAgents);
+    if (mode === "space") {
+      spaceSections.forEach((sec) => sec.tabs.forEach(collectAgents));
+    } else {
+      hostSections.forEach((h) => h.spaces.forEach((sec) => sec.tabs.forEach(collectAgents)));
+    }
   }
 
-  const totalVisibleTabs = pinnedTabs.length
-    + statusSections.reduce((n, s) => n + s.tabs.length, 0)
-    + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
-    + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
+  const totalVisibleTabs = isActivityMode
+    ? activitySections.reduce((n, s) => n + s.tabs.length, 0)
+    : pinnedTabs.length
+      + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
+      + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
 
   return {
     mode,
@@ -215,6 +246,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     nonDefaultView,
     effectivePinnedIds,
     pinnedTabs,
+    activitySections,
     statusSections,
     spaceSections,
     hostSections,

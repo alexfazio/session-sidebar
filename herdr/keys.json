@@ -10,6 +10,10 @@
     "cmd-alt-shift-t": "session-sidebar.reopen_closed",
     "cmd-alt-n": "session-sidebar.next_attention",
     "cmd-alt-shift-n": "session-sidebar.prev_attention",
-    "cmd-\\": "session-sidebar.toggle_rail"
+    "cmd-\\": "session-sidebar.toggle_rail",
+    "cmd-=": "session-sidebar.font_zoom_in",
+    "cmd-+": "session-sidebar.font_zoom_in",
+    "cmd--": "session-sidebar.font_zoom_out",
+    "cmd-0": "session-sidebar.font_zoom_reset"
   }
 }

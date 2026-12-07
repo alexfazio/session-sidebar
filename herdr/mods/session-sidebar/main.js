@@ -1,12 +1,14 @@
 // Session Sidebar — native Herdr Desktop mod.
-// Dispatches layout parts ("top" | "body" | "foot") and overlay views ("view" | "status" | "inbox" | "menu" | "confirm").
+// Dispatches layout parts ("top" | "body" | "foot" | "tabs" | "pane") and overlay views ("view" | "status" | "inbox" | "menu" | "confirm").
 
 import { View, div } from "gpui-kit";
 import { layout, props, theme, window } from "herdr";
 import { SidebarBody } from "./ui/body.js";
 import { renderFooter } from "./ui/footer.js";
 import { SidebarOverlay } from "./ui/overlays.js";
+import { renderPaneHeader } from "./ui/pane_header.js";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR, expanded, findNode, rememberWidth } from "./ui/sidebar_layout.js";
+import { SheetTabs } from "./ui/tabs.js";
 import { renderTopbar } from "./ui/topbar.js";
 
 export default class SessionSidebar extends View {
@@ -19,6 +21,8 @@ export default class SessionSidebar extends View {
     this.part = options.part ?? "body";
     if (this.part === "body") {
       this.body = new SidebarBody(cx);
+    } else if (this.part === "tabs") {
+      this.tabs = new SheetTabs();
     }
   }
 
@@ -26,9 +30,15 @@ export default class SessionSidebar extends View {
     this.body?.close();
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     if (this.overlay) return this.overlay.render(t);
+    if (this.part === "tabs") {
+      return this.tabs ? this.tabs.render(t, cx) : div().size_full();
+    }
+    if (this.part === "pane") {
+      return renderPaneHeader(t);
+    }
 
     const root = layout();
     const node = findNode(root, SIDEBAR.id);

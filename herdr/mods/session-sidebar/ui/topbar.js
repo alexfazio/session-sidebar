@@ -29,10 +29,10 @@ function iconButton(t, g, id, iconEl, label, { active = false, pill = false, onC
     .items_center()
     .justify_center()
     .rounded(pill ? 15 : 8)
-    .text_color(active ? t.foreground : g.chromeIcon)
-    .when(active, (b) => b.bg(g.pillActive).border_1().border_color(g.pillActiveBorder))
+    .text_color(active ? g.tabTextStrong : g.chromeIcon)
+    .when(active, (b) => b.bg(g.pillActive))
     .when(!active, (b) => b.hover((s) => s.bg(g.hover).text_color(t.foreground)))
-    .when(active, (b) => b.hover((s) => s.bg(g.selected)))
+    .when(active, (b) => b.hover((s) => s.bg(g.dark ? "#ffffff24" : "#00000016")))
     .cursor_pointer()
     .tooltip(label)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -77,7 +77,7 @@ export function renderTopbar(t, narrow, mac) {
     : null;
 
   const activityBtn = state.showActivityBtn
-    ? iconButton(t, g, "ss-btn-activity", ownIcon("eye", 20), "Activity view (right-click: Status filter)", {
+    ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (right-click: Status filter)", {
         active: state.activity,
         pill: true,
         onClick: () => updateState((s) => toggleActivityMode(s)),
@@ -86,9 +86,9 @@ export function renderTopbar(t, narrow, mac) {
         el.child(
           div()
             .absolute()
-            .top(2)
-            .right(2)
-            .size(8)
+            .top(5)
+            .right(4)
+            .size(7.5)
             .rounded_full()
             .border(1.5)
             .border_color(g.dotRing)
@@ -133,7 +133,7 @@ export function renderTopbar(t, narrow, mac) {
 
   return h_flex()
     .size_full()
-    .pr(10)
+    .pr(8)
     .pl(hasLights ? 78 : 10)
     .gap(3)
     .items_center()

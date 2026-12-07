@@ -7,6 +7,7 @@ export const SHARED_CLOSED_KEY = "session-sidebar.closedTabs";
 export const SPACE_COLORS_KEY = "space.colors";
 
 export const STATUS_ORDER = ["blocked", "failed", "working", "done", "idle"];
+export const DEFAULT_ACTIVITY_SECTIONS = Object.freeze(["pinned", ...STATUS_ORDER]);
 
 export const STATUS_META = {
   blocked: { label: "Needs you", rank: 5 },
@@ -40,6 +41,8 @@ export const DEFAULT_STATE = Object.freeze({
   activity: false,
   hostsFilter: null,   // null = all hosts; string[] = explicit allow-list of host keys
   statusFilter: null,  // null = all statuses; string[] = explicit allow-list
+  showPinnedInActivity: true,
+  activitySectionOrder: DEFAULT_ACTIVITY_SECTIONS,
   pinnedTabIds: [],    // ordered tab ids pinned by the user (includes non-agent tabs)
   unpinnedAgents: [],  // agent addresses explicitly unpinned while waiting on hc label echo
   seenByTab: {},       // { [tabId]: { status: "done" | "failed", at: number } }
@@ -56,7 +59,24 @@ const VALID_TOPBAR_KEYS = new Set(["showFilterBtn", "showActivityBtn", "showInbo
 const VALID_BASE_GROUPS = new Set(["host", "space"]);
 const VALID_SORTS = new Set(Object.keys(SORT_MODES));
 const VALID_STATUSES = new Set(STATUS_ORDER);
+const VALID_ACTIVITY_SECTIONS = new Set(DEFAULT_ACTIVITY_SECTIONS);
 const MAX_CLOSED_STACK = 20;
+
+function normalizeActivitySectionOrder(list) {
+  const seen = new Set();
+  const out = [];
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (typeof item !== "string" || !VALID_ACTIVITY_SECTIONS.has(item) || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  for (const item of DEFAULT_ACTIVITY_SECTIONS) {
+    if (!seen.has(item)) out.push(item);
+  }
+  return out;
+}
 
 function uniqueStrings(list) {
   if (!Array.isArray(list)) return [];
@@ -84,6 +104,10 @@ export function normalizeState(raw) {
   const statusFilter = rawStatuses && rawStatuses.length > 0 && rawStatuses.length < STATUS_ORDER.length
     ? rawStatuses
     : null;
+  const showPinnedInActivity = typeof src.showPinnedInActivity === "boolean"
+    ? src.showPinnedInActivity
+    : DEFAULT_STATE.showPinnedInActivity;
+  const activitySectionOrder = normalizeActivitySectionOrder(src.activitySectionOrder);
 
   const pinnedTabIds = uniqueStrings(src.pinnedTabIds);
   const unpinnedAgents = uniqueStrings(src.unpinnedAgents);
@@ -124,6 +148,8 @@ export function normalizeState(raw) {
     activity,
     hostsFilter: hostsFilter && hostsFilter.length > 0 ? hostsFilter : null,
     statusFilter,
+    showPinnedInActivity,
+    activitySectionOrder,
     pinnedTabIds,
     unpinnedAgents,
     seenByTab,
@@ -179,9 +205,24 @@ export function toggleStatusFilter(state, status) {
 }
 
 export function setStatusPreset(state, preset) {
-  if (preset === "all") return { ...state, statusFilter: null };
-  if (preset === "attention") return { ...state, statusFilter: ["blocked", "failed", "done"] };
+  if (preset === "all") return { ...state, statusFilter: null, showPinnedInActivity: true };
   return state;
+}
+
+export function togglePinnedInActivity(state) {
+  return { ...state, showPinnedInActivity: !state.showPinnedInActivity };
+}
+
+export function reorderActivitySections(state, sourceId, targetId, after = false) {
+  if (!VALID_ACTIVITY_SECTIONS.has(sourceId) || !VALID_ACTIVITY_SECTIONS.has(targetId) || sourceId === targetId) {
+    return state;
+  }
+  const list = normalizeActivitySectionOrder(state.activitySectionOrder).filter((id) => id !== sourceId);
+  let at = list.indexOf(targetId);
+  if (at < 0) at = list.length;
+  else if (after) at += 1;
+  list.splice(at, 0, sourceId);
+  return { ...state, activitySectionOrder: list };
 }
 
 export function setGroupingMode(state, mode) {

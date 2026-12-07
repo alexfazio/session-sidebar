@@ -34,8 +34,8 @@ const parts = sidebar.children.map((c) => c.content?.props?.part);
 if (JSON.stringify(parts) !== JSON.stringify(["top", "body", "foot"])) {
   throw new Error("Expected sidebar parts [top, body, foot], got: " + JSON.stringify(parts));
 }
-if (!work.children.some((c) => c.content?.mod === "sheet-tabs")) {
-  throw new Error("Expected native sheet-tabs block in work column");
+if (!work.children.some((c) => c.content?.mod === "session-sidebar" && c.content?.props?.part === "tabs")) {
+  throw new Error("Expected session-sidebar tabs part in work column");
 }
 if (!Array.isArray(manifest.palette) || manifest.palette.length < 10) {
   throw new Error("Expected palette commands in mod.json");
@@ -56,10 +56,12 @@ fi
 
 echo "==> [4/4] Verify every required mod icon exists"
 ICONS=(
-  sidebar-left.svg filter.svg eye.svg bell.svg
+  sidebar-left.svg filter.svg eye.svg eye-fill.svg bell.svg
   laptop.svg globe.svg plus-circle.svg space-new.svg
   chevron-right.svg chevron-down.svg star-fill.svg search.svg gear.svg
-  arrow-up.svg arrow-down.svg
+  arrow-up.svg arrow-down.svg files.svg changes.svg plus.svg
+  xmark.svg pin.svg pin-off.svg
+  split-right.svg split-down.svg zoom.svg unzoom.svg
 )
 for icon in "${ICONS[@]}"; do
   if [[ ! -f "$MOD_DIR/icons/$icon" ]]; then

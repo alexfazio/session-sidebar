@@ -20,6 +20,36 @@ const TILE_OVERRIDES = {
 };
 
 const SQUIRCLE_CACHE = new Map();
+const RECT_PATH_CACHE = new Map();
+
+function rectPath(w, h) {
+  const key = `${w}x${h}`;
+  let cached = RECT_PATH_CACHE.get(key);
+  if (cached) return cached;
+  cached = PathBuilder.fill()
+    .move_to(0, 0)
+    .line_to(w, 0)
+    .line_to(w, h)
+    .line_to(0, h)
+    .close()
+    .build();
+  RECT_PATH_CACHE.set(key, cached);
+  return cached;
+}
+
+// Smooth right-edge fade overlay matching Rex's text fade-out instead of abrupt "..." truncation.
+export function fadeEdgeMask(bgHex, width = 20, height = 20) {
+  if (typeof window === "undefined" || typeof window.paint_path !== "function") return null;
+  const solid = typeof bgHex === "string" && /^#[0-9a-f]{6}$/i.test(bgHex) ? bgHex : null;
+  if (!solid) return null;
+  return window
+    .paint_path(rectPath(width, height), Background.linear_gradient(90, solid + "00", solid))
+    .absolute()
+    .top(0)
+    .right(0)
+    .w(width)
+    .h(height);
+}
 
 function squirclePath(w, h, r) {
   const key = `${w}x${h}r${r}`;
@@ -86,26 +116,29 @@ export function glassPalette(t) {
   if (dark) {
     return {
       dark: true,
-      hover: "#ffffff0d",
-      selected: "#ffffff19",
-      selectedBorder: "#ffffff26",
-      pillActive: "#ffffff20",
-      pillActiveBorder: "#ffffff2c",
-      cardBg: "#ffffff0c",
-      cardBorder: "#ffffff18",
-      insetBg: "#ffffff0c",
-      insetBorder: "#ffffff14",
-      insetSelectedBg: "#00000028",
-      insetSelectedBorder: "#ffffff18",
-      inputBg: "#ffffff0b",
-      inputBorder: "#ffffff16",
-      inputFocusBg: "#ffffff12",
-      hairline: "#ffffff14",
+      rowBg: "#15191a",
+      rowHoverBg: "#202425",
+      rowActiveBg: "#232728",
+      hover: "#ffffff0b",
+      selected: "#232728",
+      selectedBorder: "#ffffff19",
+      pillActive: "#ffffff1a",
+      pillActiveBorder: "#00000000",
+      cardBg: "#ffffff0a",
+      cardBorder: "#ffffff14",
+      insetBg: "#202324",
+      insetBorder: "#00000000",
+      insetSelectedBg: "#171b1d",
+      insetSelectedBorder: "#00000000",
+      inputBg: "#24282a",
+      inputBorder: "#00000000",
+      inputFocusBg: "#2a2e30",
+      hairline: "#ffffff12",
       tileBorder: "#ffffff26",
       stackBorder: "#ffffff3c",
       stackShellBg: "#525e72",
-      dotRing: "#26292c",
-      dotRingSelected: "#393d41",
+      dotRing: "#15191a",
+      dotRingSelected: "#232728",
       eyeDot: "#56a8fe",
       chromeIcon: "#b5bcc7",
       hostText: "#b8bfc9",
@@ -117,33 +150,36 @@ export function glassPalette(t) {
   }
   return {
     dark: false,
-    hover: "#0000000b",
-    selected: "#00000014",
-    selectedBorder: "#0000001c",
-    pillActive: "#00000016",
-    pillActiveBorder: "#00000020",
-    cardBg: "#00000008",
-    cardBorder: "#00000014",
-    insetBg: "#0000000b",
-    insetBorder: "#00000012",
-    insetSelectedBg: "#0000000b",
-    insetSelectedBorder: "#00000016",
-    inputBg: "#00000009",
-    inputBorder: "#00000014",
-    inputFocusBg: "#ffffffd8",
-    hairline: "#00000014",
-    tileBorder: "#00000018",
-    stackBorder: "#00000024",
+    rowBg: "#f9f9fa",
+    rowHoverBg: "#f0f0f2",
+    rowActiveBg: "#ffffff",
+    hover: "#00000008",
+    selected: "#ffffff",
+    selectedBorder: "#00000012",
+    pillActive: "#00000010",
+    pillActiveBorder: "#00000000",
+    cardBg: "#ffffffb8",
+    cardBorder: "#00000010",
+    insetBg: "#f0f0f2",
+    insetBorder: "#00000000",
+    insetSelectedBg: "#f3f3f5",
+    insetSelectedBorder: "#00000000",
+    inputBg: "#00000008",
+    inputBorder: "#00000000",
+    inputFocusBg: "#ffffff",
+    hairline: "#0000000e",
+    tileBorder: "#00000014",
+    stackBorder: "#00000020",
     stackShellBg: "#9ca6b5",
-    dotRing: "#e2e4e8",
-    dotRingSelected: "#cfd2d8",
+    dotRing: "#f9f9fa",
+    dotRingSelected: "#ffffff",
     eyeDot: "#007aff",
-    chromeIcon: "#4c525c",
-    hostText: "#3b4048",
-    hostIcon: "#666d78",
-    sectionText: "#6e747e",
-    tabText: "#2c3138",
-    tabTextStrong: "#14171c",
+    chromeIcon: "#464a52",
+    hostText: "#555961",
+    hostIcon: "#71767f",
+    sectionText: "#96999f",
+    tabText: "#3b3f47",
+    tabTextStrong: "#1c1f24",
   };
 }
 
@@ -214,14 +250,8 @@ export function appTile(
         : image(program.icon).w(glyphSize).h(glyphSize).flex_none())
     : chromeIcon("terminal", glyphSize).text_color(glyphColor);
 
-  const dotColor = showDot
-    ? (status === "blocked"
-        ? t.blocked
-        : status === "failed"
-          ? (t.ansi1 ?? t.blocked)
-          : status === "done"
-            ? t.done
-            : null)
+  const dotColor = showDot && (status === "blocked" || status === "failed" || status === "done")
+    ? statusColor(t, status)
     : null;
 
   const canPaintGradient = typeof window !== "undefined" && typeof window.paint_path === "function";
@@ -360,62 +390,39 @@ export function spaceMark(_t, space, fill) {
   return null;
 }
 
-// Rex-style subtle 6px colored dot beside Activity section titles (e.g. "Needs you •").
+// Compact Apple-native status indicator for Activity section headers (aligned in fixed trailing column).
 export function sectionStatusDot(t, status) {
-  if (!status || status === "idle") return null;
-  const color = statusColor(t, status);
-  return div().size(6).rounded_full().flex_none().bg(color);
+  if (!status) return null;
+  if (status === "working") {
+    return chromeIcon("spinner", 11).text_color(statusColor(t, "working")).spin(900);
+  }
+  return div().size(6.5).rounded_full().flex_none().bg(statusColor(t, status));
 }
 
-// Compact Apple-native status indicator for sidebar rows: crisp halos/spinner without crushing titles.
-export function statusMark(t, status, compact = false) {
+// Compact Apple-native status indicator for sidebar rows: fixed 14px slot aligned across every status.
+export function statusMark(t, status, _compact = false) {
+  const slot = h_flex().w(14).h(14).flex_none().items_center().justify_center();
   if (status === "working") {
-    return h_flex()
-      .w(14)
-      .flex_none()
-      .items_center()
-      .justify_center()
-      .child(chromeIcon("spinner", 12).text_color(t.working).spin(900));
+    return slot.tooltip("Working").child(chromeIcon("spinner", 11.5).text_color(statusColor(t, "working")).spin(900));
   }
   if (status === "blocked") {
-    return h_flex()
-      .size(14)
-      .flex_none()
-      .rounded_full()
-      .bg(t.blocked + "28")
-      .items_center()
-      .justify_center()
-      .tooltip("Needs you")
-      .child(div().size(7).rounded_full().bg(t.blocked));
+    const col = statusColor(t, "blocked");
+    return slot.rounded_full().bg(col + "28").tooltip("Needs you").child(div().size(6.5).rounded_full().bg(col));
   }
   if (status === "failed") {
-    const col = t.ansi1 ?? t.blocked;
-    return h_flex()
-      .size(14)
-      .flex_none()
-      .rounded_full()
-      .bg(col + "28")
-      .items_center()
-      .justify_center()
-      .tooltip("Failed")
-      .child(div().size(7).rounded_full().bg(col));
+    const col = statusColor(t, "failed");
+    return slot.rounded_full().bg(col + "28").tooltip("Failed").child(div().size(6.5).rounded_full().bg(col));
   }
   if (status === "done") {
-    return h_flex()
-      .w(14)
-      .flex_none()
-      .items_center()
-      .justify_center()
-      .tooltip("Done")
-      .child(div().size(6.5).rounded_full().bg(t.done));
+    return slot.tooltip("Done").child(div().size(6.5).rounded_full().bg(statusColor(t, "done")));
   }
-  if (compact) return div().flex_none();
-  return div().flex_none();
+  return slot.tooltip("Idle").child(div().size(6).rounded_full().bg(statusColor(t, "idle")).opacity(0.85));
 }
 
 // Explicit pill badge for Inbox and popover rows where horizontal space is plentiful.
 export function statusBadgePill(t, status) {
   if (status === "blocked") {
+    const col = statusColor(t, "blocked");
     return h_flex()
       .h(18)
       .px(7)
@@ -423,14 +430,14 @@ export function statusBadgePill(t, status) {
       .items_center()
       .justify_center()
       .rounded_full()
-      .bg(t.blocked + "24")
-      .text_color(t.blocked)
+      .bg(col + "24")
+      .text_color(col)
       .text_size(10.5)
       .font_semibold()
       .child("Needs you");
   }
   if (status === "failed") {
-    const col = t.ansi1 ?? t.blocked;
+    const col = statusColor(t, "failed");
     return h_flex()
       .h(18)
       .px(7)
@@ -450,24 +457,21 @@ export function statusBadgePill(t, status) {
 export function statusDot(t, status) {
   const slot = h_flex().w(14).flex_none().items_center().justify_center();
   if (status === "working") {
-    return slot.child(chromeIcon("spinner", 12).text_color(t.working).spin(900));
+    return slot.child(chromeIcon("spinner", 12).text_color(statusColor(t, "working")).spin(900));
   }
-  const dot = div().size(7).rounded_full();
-  if (status === "blocked") return slot.child(dot.bg(t.blocked));
-  if (status === "failed") return slot.child(dot.bg(t.ansi1 ?? t.blocked));
-  if (status === "done") return slot.child(dot.bg(t.done));
-  return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
+  return slot.child(div().size(7).rounded_full().bg(statusColor(t, status)));
 }
 
 export function statusColor(t, status) {
-  if (status === "blocked") return t.blocked;
-  if (status === "failed") return t.ansi1 ?? t.blocked;
-  if (status === "working") return t.working;
-  if (status === "done") return t.done;
-  return t.muted;
+  const dark = isDarkTheme(t);
+  if (status === "blocked") return t.blocked ?? (dark ? "#ff9f0a" : "#ff9500");
+  if (status === "failed") return dark ? "#ff453a" : "#ff3b30";
+  if (status === "working") return t.working ?? (dark ? "#ffd60a" : "#d49b00");
+  if (status === "done") return t.done ?? (dark ? "#30d158" : "#28a745");
+  return t.idle ?? (dark ? "#5c6169" : "#aeb3bc");
 }
 
-export function highlightedText(t, text, query, color, weight = false) {
+export function highlightedText(t, text, query, color, weight = false, { nowrap = false } = {}) {
   const applyWeight = (el) => (
     weight === "semibold"
       ? el.font_semibold()
@@ -479,22 +483,24 @@ export function highlightedText(t, text, query, color, weight = false) {
   if (segs.length === 1 && !segs[0].match) {
     return applyWeight(
       div()
-        .min_w(0)
-        .truncate()
+        .when(!nowrap, (el) => el.min_w(0).truncate())
+        .when(nowrap, (el) => el.flex_none().whitespace_nowrap())
         .text_color(color)
         .child(segs[0].text)
     );
   }
   return applyWeight(
     h_flex()
-      .min_w(0)
-      .overflow_hidden()
+      .when(!nowrap, (el) => el.min_w(0).overflow_hidden())
+      .when(nowrap, (el) => el.flex_none())
       .items_center()
       .text_color(color)
       .children(segs.map((seg) => (
         seg.match
-          ? div().flex_none().px(1.5).rounded(4).bg((t.working ?? t.accent) + "42").child(seg.text)
-          : div().flex_initial().min_w(0).truncate().child(seg.text)
+          ? div().flex_none().px(1.5).rounded(4).bg((t.working ?? t.accent) + "42").whitespace_nowrap().child(seg.text)
+          : nowrap
+            ? div().flex_none().whitespace_nowrap().child(seg.text)
+            : div().flex_initial().min_w(0).truncate().child(seg.text)
       )))
   );
 }

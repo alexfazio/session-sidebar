@@ -105,6 +105,55 @@ test("Pinned section stays at the top in both normal Host view and Activity view
   assert.deepEqual(act.agentNavOrder, ["term2", "hetzner-devbox/term5", "term1", "hetzner-devbox/term4"]);
 });
 
+test("Activity view honors showPinnedInActivity toggle and custom dragged section order", () => {
+  const { snap } = makeFixtureSnapshot({ pinnedTabIds: ["t-shell", "t-dev"], activity: true });
+
+  // 1. Custom section order: move Pinned to the end and Working before Failed
+  const reorderedState = normalizeState({
+    pinnedTabIds: ["t-shell", "t-dev"],
+    activity: true,
+    activitySectionOrder: ["working", "failed", "done", "idle", "blocked", "pinned"],
+  });
+  const reordered = buildViewModel(snap, reorderedState, "");
+  assert.deepEqual(
+    reordered.activitySections.map((s) => [s.id, s.tabs.map((t) => t.id)]),
+    [
+      ["working", ["t-cicd"]],
+      ["failed", ["t-fail"]],
+      ["done", ["t-eval"]],
+      ["pinned", ["t-shell", "t-dev"]],
+    ]
+  );
+  // agentNavOrder follows the custom visual section order
+  assert.deepEqual(reordered.agentNavOrder, ["term1", "hetzner-devbox/term5", "hetzner-devbox/term4", "term2"]);
+
+  // 2. Unchecking Pinned in Activity hides the Pinned section and lets pinned tabs show in their status sections
+  const hiddenPinnedAct = buildViewModel(
+    snap,
+    normalizeState({ pinnedTabIds: ["t-shell", "t-dev"], activity: true, showPinnedInActivity: false }),
+    ""
+  );
+  assert.equal(hiddenPinnedAct.activitySections.some((s) => s.id === "pinned"), false);
+  assert.deepEqual(
+    hiddenPinnedAct.activitySections.map((s) => [s.id, s.tabs.map((t) => t.id)]),
+    [
+      ["blocked", ["t-dev"]],
+      ["failed", ["t-fail"]],
+      ["working", ["t-cicd"]],
+      ["done", ["t-eval"]],
+      ["idle", ["t-shell"]],
+    ]
+  );
+
+  // 3. Normal Host view still shows Pinned even when showPinnedInActivity is false
+  const normalWithActPinnedOff = buildViewModel(
+    snap,
+    normalizeState({ pinnedTabIds: ["t-shell", "t-dev"], activity: false, showPinnedInActivity: false }),
+    ""
+  );
+  assert.deepEqual(normalWithActPinnedOff.pinnedTabs.map((t) => t.id), ["t-shell", "t-dev"]);
+});
+
 test("filtering hides active tab into outsideFilterTab and search highlights substrings", () => {
   const { snap, state } = makeFixtureSnapshot({
     hostsFilter: ["hetzner-devbox"],
