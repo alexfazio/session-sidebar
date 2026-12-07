@@ -187,6 +187,14 @@ test("pinning, unpinning, and manual pinned reordering preserve order", () => {
   // Unpin an agent tab that was pinned externally (passed via effectivePinnedIds)
   s = togglePinInState(s, "t-remote", ["t3", "t1", "t-remote"]);
   assert.deepEqual(s.pinnedTabIds, ["t3", "t1"]);
+
+  // Pinning a tab auto-expands a collapsed Pinned section without expanding unrelated groups
+  s = toggleCollapseKey(s, "sec:pinned");
+  s = toggleCollapseKey(s, "space:s1");
+  assert.deepEqual(s.collapsed.sort(), ["sec:pinned", "space:s1"]);
+  s = togglePinInState(s, "t4");
+  assert.deepEqual(s.pinnedTabIds, ["t4", "t3", "t1"]);
+  assert.deepEqual(s.collapsed, ["space:s1"]);
 });
 
 test("markTabSeenInState suppresses done/failed until a newer timestamp arrives", () => {

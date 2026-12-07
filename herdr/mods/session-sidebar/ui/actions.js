@@ -50,6 +50,10 @@ export function updateState(fn) {
   return writeState(fn(readState()));
 }
 
+export function requestBodyRefresh() {
+  if (!checking()) run("session-sidebar.refresh");
+}
+
 export function readQuery() {
   const q = shared(SHARED_QUERY_KEY);
   return typeof q === "string" ? q : "";
@@ -161,9 +165,13 @@ export function toggleTabPin(tab, effectivePinnedIds) {
 }
 
 export function unpinAllTabs(snapshot) {
+  const state = readState();
+  const pinnedIds = new Set(state.pinnedTabIds);
   const allAgentAddrs = [];
   for (const tab of snapshot.tabsById.values()) {
-    if (tab.agentPinned) allAgentAddrs.push(...tab.agentAddresses);
+    if (tab.agentPinned || pinnedIds.has(tab.id)) {
+      allAgentAddrs.push(...tab.agentAddresses);
+    }
   }
   updateState((s) => ({
     ...s,

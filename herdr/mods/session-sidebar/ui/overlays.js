@@ -57,6 +57,7 @@ import {
   markTabSeen,
   readQuery,
   readState,
+  requestBodyRefresh,
   selectTab,
   toggleTabPin,
   unpinAllTabs,
@@ -76,6 +77,12 @@ import {
 function closeSelf() {
   const id = props()?.overlay;
   if (id) closeOverlay(id);
+}
+
+function applyOverlayState(fn, cx = null) {
+  updateState(fn);
+  requestBodyRefresh();
+  cx?.notify();
 }
 
 function menuCheckbox(t, checked) {
@@ -260,6 +267,7 @@ export class SidebarOverlay {
         disabled: spaceIds.length === 0,
         onClick: () => {
           updateState((s) => toggleCollapseAllSpaces(s, spaceIds));
+          requestBodyRefresh();
           closeSelf();
         },
       }))
@@ -275,7 +283,7 @@ export class SidebarOverlay {
         icon: ownIcon("xmark", 13.5),
         label: "Reset to defaults",
         disabled: !hasNonDefaults,
-        onClick: () => {
+        onClick: (_e, cx) => {
           updateState((s) => ({
             ...s,
             groupBy: "host",
@@ -286,6 +294,8 @@ export class SidebarOverlay {
             showPinnedInActivity: true,
             activitySectionOrder: [...DEFAULT_ACTIVITY_SECTIONS],
           }));
+          requestBodyRefresh();
+          cx.notify();
         },
       }));
 
@@ -295,7 +305,7 @@ export class SidebarOverlay {
         menuRow(t, `grp-${id}`, {
           label,
           checked: activeGroup === id,
-          onClick: () => updateState((s) => setGroupingMode(s, id)),
+          onClick: (_e, cx) => applyOverlayState((s) => setGroupingMode(s, id), cx),
         })
       );
     } else if (this.viewTab === "sort") {
@@ -303,7 +313,7 @@ export class SidebarOverlay {
         menuRow(t, `srt-${id}`, {
           label,
           checked: state.sortBy === id,
-          onClick: () => updateState((s) => ({ ...s, sortBy: id })),
+          onClick: (_e, cx) => applyOverlayState((s) => ({ ...s, sortBy: id }), cx),
         })
       );
     } else if (this.viewTab === "hosts") {
@@ -311,11 +321,11 @@ export class SidebarOverlay {
         menuRow(t, "host-all", {
           label: "All hosts",
           checked: state.hostsFilter === null,
-          onClick: () => updateState((s) => setHostPreset(s, "all", snap.hosts)),
+          onClick: (_e, cx) => applyOverlayState((s) => setHostPreset(s, "all", snap.hosts), cx),
         }),
         menuRow(t, "host-online", {
           label: "Online only",
-          onClick: () => updateState((s) => setHostPreset(s, "online", snap.hosts)),
+          onClick: (_e, cx) => applyOverlayState((s) => setHostPreset(s, "online", snap.hosts), cx),
         }),
         div().mx(7).my(4).h(1).flex_none().bg(t.border),
         ...snap.hosts.map((h) => {
@@ -334,7 +344,7 @@ export class SidebarOverlay {
             .when(!h.online, (el) => el.opacity(0.6))
             .hover((s) => s.bg(t.hover))
             .cursor_pointer()
-            .on_click(() => updateState((s) => toggleHostFilter(s, h.key, allHostKeys)))
+            .on_click((_e, cx) => applyOverlayState((s) => toggleHostFilter(s, h.key, allHostKeys), cx))
             .child(menuCheckbox(t, checked))
             .child(div().flex_1().min_w(0).truncate().child(h.name))
             .when(!h.online, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("offline")));
@@ -376,7 +386,7 @@ export class SidebarOverlay {
       menuRow(t, "st-all", {
         label: "All statuses",
         checked: allChecked,
-        onClick: () => updateState((s) => setStatusPreset(s, "all")),
+        onClick: (_e, cx) => applyOverlayState((s) => setStatusPreset(s, "all"), cx),
       }),
       div().mx(7).my(4).h(1).flex_none().bg(t.border),
       h_flex()
@@ -392,7 +402,7 @@ export class SidebarOverlay {
         .text_color(t.foreground)
         .hover((s) => s.bg(t.hover))
         .cursor_pointer()
-        .on_click(() => updateState((s) => togglePinnedInActivity(s)))
+        .on_click((_e, cx) => applyOverlayState((s) => togglePinnedInActivity(s), cx))
         .child(menuCheckbox(t, state.showPinnedInActivity))
         .child(div().flex_1().min_w(0).truncate().child("Pinned"))
         .child(ownIcon("star-fill", 12.5).text_color(g.sectionText)),
@@ -411,7 +421,7 @@ export class SidebarOverlay {
           .text_color(t.foreground)
           .hover((s) => s.bg(t.hover))
           .cursor_pointer()
-          .on_click(() => updateState((s) => toggleStatusFilter(s, st)))
+          .on_click((_e, cx) => applyOverlayState((s) => toggleStatusFilter(s, st), cx))
           .child(menuCheckbox(t, checked))
           .child(div().flex_1().min_w(0).truncate().child(STATUS_META[st].label))
           .child(statusDot(t, st));
@@ -673,10 +683,10 @@ export class SidebarOverlay {
       if (inPinned) {
         const idx = vm.effectivePinnedIds.indexOf(tab.id);
         if (idx > 0) {
-          onUp = () => updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx - 1], false));
+          onUp = () => { updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx - 1], false)); requestBodyRefresh(); };
         }
         if (idx >= 0 && idx < vm.effectivePinnedIds.length - 1) {
-          onDown = () => updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx + 1], true));
+          onDown = () => { updateState((s) => reorderPinnedIds(s, vm.effectivePinnedIds, tab.id, vm.effectivePinnedIds[idx + 1], true)); requestBodyRefresh(); };
         }
       } else if (state.sortBy === "manual") {
         const idx = sp.tabIds.indexOf(tab.id);
@@ -692,9 +702,9 @@ export class SidebarOverlay {
 
       items = [
         { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
-        { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => toggleTabPin(tab, vm.effectivePinnedIds) },
+        { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => { toggleTabPin(tab, vm.effectivePinnedIds); requestBodyRefresh(); } },
         ...(tab.status === "done" || tab.status === "failed"
-          ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 14), hint: shortcutHint("session-sidebar.mark_seen"), action: () => markTabSeen(tab) }]
+          ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 14), hint: shortcutHint("session-sidebar.mark_seen"), action: () => { markTabSeen(tab); requestBodyRefresh(); } }]
           : []),
         null,
         { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
@@ -732,7 +742,7 @@ export class SidebarOverlay {
         null,
         { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: upIndex === null || sp.offline, action: () => { if (upIndex !== null) run("space.move", { id: sp.id, index: upIndex }); } },
         { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: downIndex === null || sp.offline, action: () => { if (downIndex !== null) run("space.move", { id: sp.id, index: downIndex }); } },
-        { label: "Collapse other spaces", icon: chromeIcon("layers", 14), action: () => updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))) },
+        { label: "Collapse other spaces", icon: chromeIcon("layers", 14), action: () => { updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))); requestBodyRefresh(); } },
         null,
         { label: "Close space", icon: ownIcon("xmark", 13.5), danger: true, disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
       ];
@@ -745,7 +755,7 @@ export class SidebarOverlay {
       ];
     } else if (kind === "pinned") {
       items = [
-        { label: "Unpin all", icon: ownIcon("pin-off", 14), disabled: vm.effectivePinnedIds.length === 0, action: () => unpinAllTabs(snap) },
+        { label: "Unpin all", icon: ownIcon("pin-off", 14), disabled: vm.effectivePinnedIds.length === 0, action: () => { unpinAllTabs(snap); requestBodyRefresh(); } },
       ];
     } else if (kind === "machines") {
       const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
@@ -821,8 +831,8 @@ export class SidebarOverlay {
           disabled: it.disabled,
           chevron: it.isColor && !this.colorsOpen,
           onClick: (e, cx) => {
-            if (!it.keepOpen) closeSelf();
             it.action(e, cx);
+            if (!it.keepOpen) closeSelf();
           },
         });
         if (!it.isColor || !this.colorsOpen) return [row];

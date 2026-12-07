@@ -15,6 +15,7 @@ import {
   openViewMenu,
   readQuery,
   readState,
+  requestBodyRefresh,
   updateState,
 } from "./actions.js";
 import { glassPalette, ownIcon } from "./icons.js";
@@ -80,7 +81,11 @@ export function renderTopbar(t, narrow, mac) {
     ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (⌘. · right-click: Status filter)", {
         active: state.activity,
         pill: true,
-        onClick: () => updateState((s) => toggleActivityMode(s)),
+        onClick: (_e, cx) => {
+          updateState((s) => toggleActivityMode(s));
+          requestBodyRefresh();
+          cx.notify();
+        },
         onRightClick: () => openStatusFilterMenu(),
       }).when(attentionCount > 0 && !state.activity, (el) =>
         el.child(

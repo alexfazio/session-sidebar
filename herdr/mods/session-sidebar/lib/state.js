@@ -242,7 +242,10 @@ export function togglePinInState(state, tabId, effectivePinnedIds = null) {
   const next = isPinned
     ? current.filter((id) => id !== tabId)
     : [tabId, ...current];
-  return { ...state, pinnedTabIds: next };
+  const collapsed = !isPinned && Array.isArray(state.collapsed) && state.collapsed.includes("sec:pinned")
+    ? state.collapsed.filter((k) => k !== "sec:pinned")
+    : state.collapsed;
+  return { ...state, pinnedTabIds: next, collapsed };
 }
 
 export function reorderPinnedIds(state, effectivePinnedIds, sourceId, targetId, after = false) {

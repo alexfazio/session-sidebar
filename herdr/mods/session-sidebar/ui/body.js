@@ -201,6 +201,9 @@ export class SidebarBody {
   }
 
   handleCommand(cmd, cx) {
+    if (cmd === "refresh") {
+      return;
+    }
     const snap = this.buildLiveSnapshot();
     const state = readState();
     const vm = buildViewModel(snap, state, readQuery());
@@ -463,7 +466,10 @@ export class SidebarBody {
           .font_medium()
           .cursor_pointer()
           .hover((s) => s.bg(t.accent + "30"))
-          .on_click(() => updateState((s) => ({ ...s, hostsFilter: null, statusFilter: null, showPinnedInActivity: true })))
+          .on_click((_e, cx) => {
+            updateState((s) => ({ ...s, hostsFilter: null, statusFilter: null, showPinnedInActivity: true }));
+            cx.notify();
+          })
           .child("Reset")
       );
   }
@@ -553,7 +559,10 @@ export class SidebarBody {
         });
     } else {
       el = el.on_click((_e, cx) => {
-        if (!searching) onToggle(cx);
+        if (!searching) {
+          onToggle(cx);
+          cx.notify();
+        }
       });
     }
 
@@ -647,7 +656,9 @@ export class SidebarBody {
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .on_click((_e, cx) => {
                 cx.stop_propagation();
+                this.hoveredRow = null;
                 toggleTabPin(tab, vm.effectivePinnedIds);
+                cx.notify();
               })
               .child(ownIcon(isPinned ? "pin-off" : "pin", 11.5))
           )
@@ -1064,8 +1075,11 @@ export class SidebarBody {
         else if (this.hoveredHost === host.key) this.hoveredHost = null;
         cx.notify();
       })
-      .on_click(() => {
-        if (!searching) updateState((s) => toggleCollapseKey(s, `host:${host.key}`));
+      .on_click((_e, cx) => {
+        if (!searching) {
+          updateState((s) => toggleCollapseKey(s, `host:${host.key}`));
+          cx.notify();
+        }
       })
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
@@ -1144,7 +1158,10 @@ export class SidebarBody {
           .text_color(t.dim)
           .hover((s) => s.bg(g.hover).text_color(t.muted))
           .cursor_pointer()
-          .on_click(() => updateState((s) => ({ ...s, discOpen: !s.discOpen })))
+          .on_click((_e, cx) => {
+            updateState((s) => ({ ...s, discOpen: !s.discOpen }));
+            cx.notify();
+          })
           .child(`Disconnected hosts (${vm.disconnectedHosts.length})`)
           .child(ownIcon(open ? "chevron-down" : "chevron-right", 12))
       )
