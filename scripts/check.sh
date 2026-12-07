@@ -78,6 +78,9 @@ if [[ "$EXPLICIT" -eq 0 ]]; then
     while IFS= read -r path; do
       [[ -z "$path" ]] && continue
       case "$path" in
+        *.md)
+          # Docs-only edits do not require runtime or E2E test suites
+          ;;
         herdr/*|tests/herdr/*|scripts/check_herdr.sh|scripts/install_herdr.sh)
           DO_HERDR=1
           ;;

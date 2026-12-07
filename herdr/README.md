@@ -1,6 +1,18 @@
-# Herdr Desktop Session Sidebar
+# Session Sidebar for Herdr Desktop
 
-Native GPUI sidebar mod and layout for [Herdr Desktop](https://github.com/herdrdev/herdr-app) (`herdr-app 0.1.20`+ / `hc 0.1.23`+), keeping Herdr's native `sheet-tabs`, `sheet-pane`, `files`, and `changes` panels intact.
+Native GPUI sidebar mod, layout, and paired Rex Light/Dark themes for [Herdr Desktop](https://github.com/herdrdev/herdr-app) (`herdr-app 0.1.20`+ / `hc 0.1.23`+), providing custom `sidebar-top`, `sidebar-body`, `sidebar-footer`, `tabs`, and `pane` parts while keeping Herdr's native `files` and `changes` panels intact.
+
+Part of the [Session Sidebar](../README.md) monorepo.
+
+---
+
+## Screenshots (Live Herdr Desktop)
+
+| Rex Light — Host view (`Pinned`, Spaces, status dots) | Rex Dark — Activity view (urgency sections, callouts, inline paths) |
+| --- | --- |
+| ![Session Sidebar in Herdr Desktop light theme showing Pinned zone, Spaces, stacked multi-pane tile, and bottom Filter pill](../docs/screenshots/herdr-light-host.png) | ![Session Sidebar in Herdr Desktop dark theme showing Activity view with Needs you callouts, Working, Done, Idle sections, and inline paths](../docs/screenshots/herdr-dark-activity.png) |
+
+---
 
 ## Design choices
 
@@ -23,9 +35,13 @@ Native GPUI sidebar mod and layout for [Herdr Desktop](https://github.com/herdrd
 
 ## Install
 
+From the repository root:
+
 ```sh
 ./scripts/install_herdr.sh --switch
 ```
+
+This links [`herdr/mods/session-sidebar/`](mods/session-sidebar/) into `~/.config/herdr-app/mods/session-sidebar`, copies the layout and Rex Dark/Light themes, merges the `layout:session-sidebar` shortcuts into `~/.config/herdr-app/keys.json` (creating a backup first), validates the mod with `herdr-app check`, and switches the running window to `session-sidebar`.
 
 Switch back to Herdr's default layout anytime with `⌘⇧L` or `herdr-app do layout.switch --name main`.
 

@@ -4,6 +4,18 @@ Pure Lua 5.1 module for [Rex](https://www.superlogical.com/rex) (`>= 0.1.0-previ
 
 It pairs Rex's built-in sidebar (Activity mode `⌘.`, OSC 7501 status badges, native text filter `⌥⌘F`) with real server-side session/tab ordering (`session.move`, `session.move_window`, `session.transfer_window`) and native Command Palette pickers (`rex.ui.pick`, `rex.ui.input`, `rex.mode`).
 
+Part of the [Session Sidebar](../README.md) monorepo.
+
+---
+
+## Screenshots (Rex UI reference)
+
+| Dark — Cross-host `rex.ui.pick` Switcher + `★ Pinned` (`ctrl+alt+k`) | Light — Native Activity triage (`⌘.`) |
+| --- | --- |
+| ![Session Sidebar in Rex dark theme showing ★ Pinned, multi-host sidebar, and cross-host Switcher overlay](../docs/screenshots/rex-dark-switcher.png) | ![Session Sidebar in Rex light theme showing native Activity mode grouped by priority with Blocked, Failed, Working, and Done cards](../docs/screenshots/rex-light-activity.png) |
+
+---
+
 ## Install
 
 1. Link (or copy) [`rex/session_sidebar/`](session_sidebar/) into your Rex config directory:
