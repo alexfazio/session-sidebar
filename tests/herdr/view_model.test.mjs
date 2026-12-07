@@ -11,6 +11,8 @@ import {
   nextAttentionTab,
   updateActivityNavAnchor,
   stepActivityTab,
+  closeFallbackTabIds,
+  nextTabAfterClose,
 } from "../../herdr/mods/session-sidebar/lib/view_model.js";
 
 function makeFixtureSnapshot(stateOverrides = {}) {
@@ -281,4 +283,52 @@ test("Activity view ⇧⌘]/⇧⌘[ navigation follows visible order and keeps a
       ["done", "t-eval"],
     ]
   );
+});
+
+test("nextTabAfterClose selects next tab in same section, else previous in same section, else adjacent visible tab", () => {
+  // 1. Activity view: Needs you [A], Done [B, C, D], Working [W1]
+  const actVm = {
+    mode: "activity",
+    activityNavEntries: [
+      { tab: { id: "A", offline: false }, sectionId: "blocked" },
+      { tab: { id: "B", offline: false }, sectionId: "done" },
+      { tab: { id: "C", offline: false }, sectionId: "done" },
+      { tab: { id: "D", offline: false }, sectionId: "done" },
+      { tab: { id: "W1", offline: false }, sectionId: "working" },
+    ],
+  };
+  const makeSnap = (activeTabId) => ({
+    activeTabId,
+    tabsById: new Map(actVm.activityNavEntries.map((e) => [e.tab.id, e.tab])),
+  });
+
+  // Middle of Done (C) -> selects next in Done (D)
+  assert.equal(nextTabAfterClose(actVm, makeSnap("C"), "C")?.id, "D");
+  assert.deepEqual(closeFallbackTabIds(actVm, "C"), ["D", "B", "W1", "A"]);
+
+  // Last in Done (D) -> stays in Done by selecting previous (C), not jumping to Working (W1)
+  assert.equal(nextTabAfterClose(actVm, makeSnap("D"), "D")?.id, "C");
+  assert.deepEqual(closeFallbackTabIds(actVm, "D"), ["C", "B", "W1", "A"]);
+
+  // Only tab in Needs you (A) -> selects next visible tab below (B)
+  assert.equal(nextTabAfterClose(actVm, makeSnap("A"), "A")?.id, "B");
+
+  // Only tab in bottom Working section (W1) -> selects previous visible tab above (D)
+  assert.equal(nextTabAfterClose(actVm, makeSnap("W1"), "W1")?.id, "D");
+
+  // Closing a background (non-active) tab does not steal focus
+  assert.equal(nextTabAfterClose(actVm, makeSnap("C"), "D"), null);
+
+  // 2. Host view: respects same-space siblings first, then adjacent space in sidebar order
+  // Fixture visible layout: Pinned [t-dev], sp-cicd [t-cicd (active), t-shell], sp-remote [t-eval, t-fail]
+  const { snap, state } = makeFixtureSnapshot({ activity: false });
+  const hostVm = buildViewModel(snap, state, "");
+  // Closing t-cicd (first in sp-cicd) -> selects t-shell (next visible tab in sp-cicd)
+  assert.equal(nextTabAfterClose(hostVm, snap, "t-cicd")?.id, "t-shell");
+  // Closing t-shell (last in sp-cicd) -> stays in sp-cicd (t-cicd)
+  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-shell" }, "t-shell")?.id, "t-cicd");
+  // Closing t-dev (only tab in Pinned) -> selects next visible tab right below Pinned (t-cicd)
+  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-dev" }, "t-dev")?.id, "t-cicd");
+  // Closing t-fail (last tab overall) -> selects t-eval (previous in sp-remote)
+  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-fail" }, "t-fail")?.id, "t-eval");
 });

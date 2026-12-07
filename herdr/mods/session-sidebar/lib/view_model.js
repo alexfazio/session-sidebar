@@ -232,14 +232,44 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   }
 
   // Visible live tabs in Activity view order (skipping collapsed sections and offline tabs)
-  // for Activity-aware ⇧⌘] / ⇧⌘[ triage navigation.
+  // for Activity-aware ⇧⌘] / ⇧⌘[ triage navigation, plus visibleNavEntries across all modes
+  // for predictable next/previous selection when closing an active tab.
+  const collapsedSet = new Set(searching ? [] : (state.collapsed ?? []));
   const activityNavEntries = [];
+  const visibleNavEntries = [];
   if (isActivityMode) {
-    const collapsedSet = new Set(searching ? [] : (state.collapsed ?? []));
     for (const sec of activitySections) {
       if (collapsedSet.has(sec.key)) continue;
       for (const tab of sec.tabs) {
-        if (!tab.offline) activityNavEntries.push({ tab, sectionId: sec.id });
+        if (!tab.offline) {
+          const entry = { tab, sectionId: sec.id };
+          activityNavEntries.push(entry);
+          visibleNavEntries.push(entry);
+        }
+      }
+    }
+  } else {
+    if (!collapsedSet.has("sec:pinned")) {
+      for (const tab of pinnedTabs) {
+        if (!tab.offline) visibleNavEntries.push({ tab, sectionId: "pinned" });
+      }
+    }
+    const pushSpaceTabs = (spSec) => {
+      const spKey = `space:${spSec.space.id}`;
+      const containsActive = spSec.tabs.some((t) => t.id === snapshot.activeTabId);
+      if (collapsedSet.has(spKey) && !containsActive) return;
+      for (const tab of spSec.tabs) {
+        if (!tab.offline) visibleNavEntries.push({ tab, sectionId: spKey });
+      }
+    };
+    if (mode === "space") {
+      for (const spSec of spaceSections) pushSpaceTabs(spSec);
+    } else {
+      for (const hSec of hostSections) {
+        const hostKey = `host:${hSec.host.key}`;
+        const containsActive = hSec.spaces.some((s) => s.tabs.some((t) => t.id === snapshot.activeTabId));
+        if (collapsedSet.has(hostKey) && !containsActive) continue;
+        for (const spSec of hSec.spaces) pushSpaceTabs(spSec);
       }
     }
   }
@@ -261,6 +291,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     pinnedTabs,
     activitySections,
     activityNavEntries,
+    visibleNavEntries,
     statusSections,
     spaceSections,
     hostSections,
@@ -313,6 +344,58 @@ export function stepActivityTab(entries, activeTabId, anchor, dir = 1) {
   if (entries.length <= 1) return null;
   const nextIdx = (idx + (dir >= 0 ? 1 : -1) + entries.length) % entries.length;
   return entries[nextIdx].tab;
+}
+
+// Computes ordered fallback tab IDs to select when closing `tabId` while active:
+// 1) next in same visible section, 2) previous in same section, 3) next in visible sidebar, 4) previous in visible sidebar.
+export function closeFallbackTabIds(vm, tabId, anchor = null) {
+  if (!vm || !tabId) return [];
+  const isActivity = vm.mode === "activity" || vm.mode === "status";
+  const entries = isActivity
+    ? (vm.activityNavEntries ?? vm.visibleNavEntries ?? [])
+    : (vm.visibleNavEntries ?? []);
+  if (!entries.length) return [];
+
+  const byId = new Map(entries.map((e) => [e.tab.id, e]));
+  const current = byId.get(tabId) ?? null;
+  const out = [];
+  const seen = new Set([tabId]);
+  const push = (id) => {
+    if (!id || seen.has(id) || !byId.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+
+  if (isActivity && anchor && anchor.tabId === tabId && (!current || current.sectionId !== anchor.sectionId)) {
+    for (const id of anchor.afterIds ?? []) push(id);
+    for (const id of anchor.beforeIds ?? []) push(id);
+    for (const e of entries) push(e.tab.id);
+    return out;
+  }
+
+  const idx = entries.findIndex((e) => e.tab.id === tabId);
+  if (idx < 0) {
+    for (const e of entries) push(e.tab.id);
+    return out;
+  }
+
+  const secId = entries[idx].sectionId;
+  for (let i = idx + 1; i < entries.length && entries[i].sectionId === secId; i++) push(entries[i].tab.id);
+  for (let i = idx - 1; i >= 0 && entries[i].sectionId === secId; i--) push(entries[i].tab.id);
+  for (let i = idx + 1; i < entries.length; i++) push(entries[i].tab.id);
+  for (let i = idx - 1; i >= 0; i--) push(entries[i].tab.id);
+  return out;
+}
+
+export function nextTabAfterClose(vm, snapshot, closingTabId, anchor = null) {
+  if (!vm || !snapshot || !closingTabId) return null;
+  if (snapshot.activeTabId !== closingTabId) return null;
+  const fallbackIds = closeFallbackTabIds(vm, closingTabId, anchor);
+  for (const id of fallbackIds) {
+    const tab = snapshot.tabsById.get(id);
+    if (tab && !tab.offline) return tab;
+  }
+  return null;
 }
 
 export function nextAttentionTab(attentionTabs, activeTabId, dir = 1) {

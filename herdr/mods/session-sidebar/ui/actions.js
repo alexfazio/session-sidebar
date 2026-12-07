@@ -33,6 +33,7 @@ import {
   pushClosedTab,
   togglePinInState,
 } from "../lib/state.js";
+import { buildViewModel, nextTabAfterClose } from "../lib/view_model.js";
 
 export function readState() {
   return normalizeState(shared(SHARED_STATE_KEY));
@@ -193,17 +194,29 @@ export function recordClosedTab(tab) {
   }));
 }
 
-export function closeTabNow(tab) {
+export function closeTabNow(tab, { nextTab = undefined, anchor = null } = {}) {
   if (!tab || tab.offline) return;
+  let targetNext = nextTab;
+  if (targetNext === undefined) {
+    const liveSnap = collectSnapshot();
+    if (liveSnap.activeTabId === tab.id) {
+      const liveVm = buildViewModel(liveSnap, readState(), readQuery());
+      targetNext = nextTabAfterClose(liveVm, liveSnap, tab.id, anchor);
+    }
+  }
   recordClosedTab(tab);
   updateState((s) => ({
     ...s,
     pinnedTabIds: s.pinnedTabIds.filter((id) => id !== tab.id),
   }));
+  // Switch focus to the chosen neighbor BEFORE closing so Herdr never jumps to an unrelated space.
+  if (targetNext && targetNext.id !== tab.id) {
+    selectTab(targetNext);
+  }
   run("tab.close", { id: tab.id, confirmed: true });
 }
 
-export function closeTabWithConfirm(tab) {
+export function closeTabWithConfirm(tab, { anchor = null } = {}) {
   if (!tab || tab.offline) return;
   const st = tab.status;
   if (st === "working" || st === "blocked" || st === "failed") {
@@ -223,7 +236,7 @@ export function closeTabWithConfirm(tab) {
     });
     return;
   }
-  closeTabNow(tab);
+  closeTabNow(tab, { anchor });
 }
 
 export function closeOtherTabsWithConfirm(space, keepTabId, snapshot) {
@@ -247,11 +260,16 @@ export function closeOtherTabsWithConfirm(space, keepTabId, snapshot) {
         detail: `${busy.length} of them ${busy.length === 1 ? "is" : "are"} running or waiting for attention.`,
         action: "close_tabs",
         tabIds: others.map((t) => t.id),
+        keepTabId,
       },
     });
     return;
   }
-  for (const t of others) closeTabNow(t);
+  const keepTab = snapshot.tabsById.get(keepTabId) ?? null;
+  if (keepTab && others.some((t) => t.id === snapshot.activeTabId)) {
+    selectTab(keepTab);
+  }
+  for (const t of others) closeTabNow(t, { nextTab: null });
 }
 
 export function reopenLastClosedTab(snapshot) {

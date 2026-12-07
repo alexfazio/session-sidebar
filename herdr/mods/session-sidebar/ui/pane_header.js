@@ -7,6 +7,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home, panes, props, run } from "herdr";
 import { shortCwd } from "../lib/model.js";
+import { closeTabWithConfirm, collectSnapshot } from "./actions.js";
 import { ownIcon } from "./icons.js";
 
 function programIcon(program, size, color) {
@@ -40,7 +41,7 @@ function programInk(baseTheme, background) {
   };
 }
 
-function actionButton(t, id, glyph, iconSize, label, command, args) {
+function actionButton(t, id, glyph, iconSize, label, command, args, onClick = null) {
   return h_flex()
     .id(id)
     .size(22)
@@ -56,7 +57,8 @@ function actionButton(t, id, glyph, iconSize, label, command, args) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
       cx.stop_propagation();
-      run(command, args);
+      if (onClick) onClick();
+      else run(command, args);
     })
     .child(ownIcon(glyph, iconSize));
 }
@@ -121,6 +123,16 @@ export function renderPaneHeader(baseTheme) {
         .child(actionButton(t, `ph-r-${pane}`, "split-right", 14.5, "Split right", "pane.split", { direction: "right", pane }))
         .child(actionButton(t, `ph-d-${pane}`, "split-down", 14.5, "Split down", "pane.split", { direction: "down", pane }))
         .child(actionButton(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", 13.5, p.zoomed ? "Restore panes" : "Zoom pane", "pane.zoom", { pane }))
-        .child(actionButton(t, `ph-x-${pane}`, "xmark", 12.5, "Close pane", "pane.close", { pane }))
+        .child(actionButton(t, `ph-x-${pane}`, "xmark", 12.5, "Close pane", "pane.close", { pane }, () => {
+          const tabPanes = all.filter((o) => o.tab === p.tab);
+          if (tabPanes.length <= 1) {
+            const tabObj = collectSnapshot().tabsById.get(p.tab);
+            if (tabObj) {
+              closeTabWithConfirm(tabObj);
+              return;
+            }
+          }
+          run("pane.close", { pane });
+        }))
     );
 }

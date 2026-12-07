@@ -582,14 +582,23 @@ export class SidebarOverlay {
   }
 
   renderConfirm(t) {
-    const { title, detail, action, tabIds } = this.options;
+    const { title, detail, action, tabIds, keepTabId } = this.options;
     const confirm = () => {
       closeSelf();
       if (action === "close_tabs" && Array.isArray(tabIds)) {
         const snap = collectSnapshot();
-        for (const id of tabIds) {
-          const tab = snap.tabsById.get(id);
-          if (tab) closeTabNow(tab);
+        if (keepTabId) {
+          const keepTab = snap.tabsById.get(keepTabId) ?? null;
+          if (keepTab && tabIds.includes(snap.activeTabId)) selectTab(keepTab);
+          for (const id of tabIds) {
+            const tab = snap.tabsById.get(id);
+            if (tab) closeTabNow(tab, { nextTab: null });
+          }
+        } else {
+          for (const id of tabIds) {
+            const tab = snap.tabsById.get(id);
+            if (tab) closeTabNow(tab);
+          }
         }
       }
     };

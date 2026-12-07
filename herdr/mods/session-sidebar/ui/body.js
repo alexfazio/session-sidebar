@@ -29,6 +29,7 @@ import {
 } from "../lib/state.js";
 import {
   buildViewModel,
+  closeFallbackTabIds,
   computeSpaceMoveIndex,
   computeTabMoveIndex,
   nextAttentionTab,
@@ -157,6 +158,7 @@ export class SidebarBody {
     this.dragOver = null;  // { id, after: boolean }
     this.lastBadge = undefined;
     this.activityNavAnchor = null;
+    this.lastActiveCloseTrack = null;
     this.searchFocused = false;
     this.watcher = new SidebarWatcher(cx);
 
@@ -254,6 +256,20 @@ export class SidebarBody {
       case "reopen_closed":
         reopenLastClosedTab(snap);
         break;
+      case "close_pane":
+        if (!activeTab || (activeTab.panes?.length ?? 0) > 1) {
+          run("pane.close");
+        } else {
+          closeTabWithConfirm(activeTab, { anchor: this.activityNavAnchor });
+        }
+        break;
+      case "close_tab":
+        if (activeTab) {
+          closeTabWithConfirm(activeTab, { anchor: this.activityNavAnchor });
+        } else {
+          run("tab.close");
+        }
+        break;
       case "toggle_rail":
         toggleSidebar();
         break;
@@ -306,6 +322,36 @@ export class SidebarBody {
       this.activityNavAnchor = updateActivityNavAnchor(this.activityNavAnchor, vm.activityNavEntries, snap.activeTabId);
     } else {
       this.activityNavAnchor = null;
+    }
+
+    // If the previously active tab closed implicitly (e.g. typing `exit` or native close),
+    // redirect focus to its saved next/previous neighbor so triage position is never lost.
+    const prevTrack = this.lastActiveCloseTrack;
+    if (prevTrack && !snap.tabsById.has(prevTrack.tabId)) {
+      this.lastActiveCloseTrack = null;
+      if (snap.hostsByKey.get(prevTrack.hostKey)?.online) {
+        let fallback = null;
+        for (const id of prevTrack.fallbackIds) {
+          const cand = snap.tabsById.get(id);
+          if (cand && !cand.offline) {
+            fallback = cand;
+            break;
+          }
+        }
+        if (fallback && fallback.id !== snap.activeTabId) {
+          selectTab(fallback);
+        }
+      }
+    }
+    const activeTabNow = snap.activeTabId ? snap.tabsById.get(snap.activeTabId) : null;
+    if (activeTabNow && !activeTabNow.offline) {
+      this.lastActiveCloseTrack = {
+        tabId: activeTabNow.id,
+        hostKey: activeTabNow.hostKey,
+        fallbackIds: closeFallbackTabIds(vm, activeTabNow.id, this.activityNavAnchor),
+      };
+    } else {
+      this.lastActiveCloseTrack = null;
     }
 
     const badgeText = vm.attentionTabs.length > 0 ? String(vm.attentionTabs.length) : null;
@@ -572,7 +618,7 @@ export class SidebarBody {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        closeTabWithConfirm(tab);
+        closeTabWithConfirm(tab, { anchor: this.activityNavAnchor });
       })
       .child(ownIcon("xmark", 11));
 

@@ -77,7 +77,7 @@ export function renderTopbar(t, narrow, mac) {
     : null;
 
   const activityBtn = state.showActivityBtn
-    ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (right-click: Status filter)", {
+    ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (⌘. · right-click: Status filter)", {
         active: state.activity,
         pill: true,
         onClick: () => updateState((s) => toggleActivityMode(s)),

@@ -17,6 +17,7 @@ import {
   window,
 } from "herdr";
 import { cleanAgentTitle } from "../lib/model.js";
+import { closeTabWithConfirm, collectSnapshot } from "./actions.js";
 import { glassPalette, ownIcon, statusColor } from "./icons.js";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -312,7 +313,9 @@ export class SheetTabs {
               .on_mouse_down("left", stop)
               .on_click((_e, c2) => {
                 c2.stop_propagation();
-                run("tab.close", { id: c.id });
+                const tabObj = collectSnapshot().tabsById.get(c.id);
+                if (tabObj) closeTabWithConfirm(tabObj);
+                else run("tab.close", { id: c.id });
               })
               .child(ownIcon("xmark", 11.5))
           )

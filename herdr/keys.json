@@ -1,6 +1,7 @@
 {
   "layout:session-sidebar": {
     "cmd-alt-f": "session-sidebar.focus_search",
+    "cmd-.": "session-sidebar.toggle_activity",
     "cmd-shift-e": "session-sidebar.toggle_activity",
     "cmd-shift-v": "session-sidebar.open_view_menu",
     "cmd-shift-i": "session-sidebar.open_inbox",
@@ -12,6 +13,8 @@
     "cmd-alt-shift-n": "session-sidebar.prev_attention",
     "cmd-shift-]": "session-sidebar.next_tab",
     "cmd-shift-[": "session-sidebar.prev_tab",
+    "cmd-w": "session-sidebar.close_pane",
+    "cmd-shift-w": "session-sidebar.close_tab",
     "cmd-\\": "session-sidebar.toggle_rail",
     "cmd-=": "session-sidebar.font_zoom_in",
     "cmd-+": "session-sidebar.font_zoom_in",

@@ -47,9 +47,12 @@ const destPath = process.argv[2];
 const src = JSON.parse(fs.readFileSync(srcPath, "utf8"));
 const dest = fs.existsSync(destPath) ? JSON.parse(fs.readFileSync(destPath, "utf8")) : {};
 const secName = "layout:session-sidebar";
-dest[secName] = { ...(dest[secName] ?? {}), ...(src[secName] ?? {}) };
+const defaults = src[secName] ?? {};
+const existing = dest[secName] ?? {};
+dest[secName] = { ...defaults, ...existing };
+const added = Object.keys(defaults).filter((k) => !(k in existing)).length;
 fs.writeFileSync(destPath, JSON.stringify(dest, null, 2) + "\n", "utf8");
-console.log("Merged", Object.keys(src[secName]).length, "bindings into", secName);
+console.log("Merged", Object.keys(dest[secName]).length, "bindings in", secName, `(${added} new, existing user overrides preserved)`);
 ' "$SRC_KEYS" "$DEST_KEYS"
 
 echo "==> [4/4] Validate installed mod with herdr-app check"
