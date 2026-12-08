@@ -205,16 +205,12 @@ export function glassPalette(t) {
   };
 }
 
-export function chromeIcon(name, size) {
-  return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
-}
-
 export function ownIcon(name, size) {
   return svg(`mods/session-sidebar/icons/${name}.svg`).size(size).flex_none();
 }
 
 export function appIcon(program, size, t) {
-  if (!program?.icon) return chromeIcon("terminal", size).text_color(t.muted);
+  if (!program?.icon) return ownIcon("terminal", size).text_color(t.muted);
   return program.tint
     ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
     : image(program.icon).w(size).h(size).flex_none();
@@ -270,7 +266,7 @@ export function appTile(
     ? (program.tint
         ? svg(program.icon).size(glyphSize).flex_none().text_color(glyphColor)
         : image(program.icon).w(glyphSize).h(glyphSize).flex_none())
-    : chromeIcon("terminal", glyphSize).text_color(glyphColor);
+    : ownIcon("terminal", glyphSize).text_color(glyphColor);
 
   const dotColor = showDot && (status === "blocked" || status === "failed" || status === "done")
     ? statusColor(t, status)
@@ -416,7 +412,7 @@ export function spaceMark(_t, space, fill) {
 export function sectionStatusDot(t, status) {
   if (!status) return null;
   if (status === "working") {
-    return chromeIcon("spinner", 11).text_color(statusColor(t, "working")).spin(900);
+    return ownIcon("spinner", 11).text_color(statusColor(t, "working")).spin(900);
   }
   return div().size(6.5).rounded_full().flex_none().bg(statusColor(t, status));
 }
@@ -425,7 +421,7 @@ export function sectionStatusDot(t, status) {
 export function statusMark(t, status, _compact = false) {
   const slot = h_flex().w(14).h(14).flex_none().items_center().justify_center();
   if (status === "working") {
-    return slot.tooltip("Working").child(chromeIcon("spinner", 11.5).text_color(statusColor(t, "working")).spin(900));
+    return slot.tooltip("Working").child(ownIcon("spinner", 11.5).text_color(statusColor(t, "working")).spin(900));
   }
   if (status === "blocked") {
     const col = statusColor(t, "blocked");
@@ -479,7 +475,7 @@ export function statusBadgePill(t, status) {
 export function statusDot(t, status) {
   const slot = h_flex().w(14).flex_none().items_center().justify_center();
   if (status === "working") {
-    return slot.child(chromeIcon("spinner", 12).text_color(statusColor(t, "working")).spin(900));
+    return slot.child(ownIcon("spinner", 12).text_color(statusColor(t, "working")).spin(900));
   }
   return slot.child(div().size(7).rounded_full().bg(statusColor(t, status)));
 }

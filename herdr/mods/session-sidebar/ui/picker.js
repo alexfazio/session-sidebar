@@ -23,7 +23,6 @@ import {
   selectTab,
 } from "./actions.js";
 import {
-  chromeIcon,
   formatShortcut,
   glassPalette,
   markFill,
@@ -114,7 +113,7 @@ export class SidebarPicker {
 
   statusGlyph(t, g, status, selected) {
     if (status === "working") {
-      return chromeIcon("spinner", 11.5)
+      return ownIcon("spinner", 11.5)
         .text_color(selected ? g.menuAccentText : statusColor(t, "working"))
         .spin(900);
     }
@@ -361,7 +360,7 @@ export class SidebarPicker {
           )
         )
         .when(r.tab.active, (el) =>
-          el.child(chromeIcon("check", 12.5).text_color(selected ? g.menuAccentText : g.menuHint))
+          el.child(ownIcon("check", 12.5).text_color(selected ? g.menuAccentText : g.menuHint))
         );
     };
 

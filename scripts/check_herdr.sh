@@ -54,7 +54,7 @@ else
   echo "herdr-app not found; skipping herdr-app check."
 fi
 
-echo "==> [4/4] Verify every required mod icon exists"
+echo "==> [4/4] Verify all mod icons are present and self-contained"
 ICONS=(
   sidebar-left.svg filter.svg eye.svg eye-fill.svg bell.svg
   laptop.svg globe.svg plus-circle.svg space-new.svg
@@ -62,6 +62,10 @@ ICONS=(
   arrow-up.svg arrow-down.svg files.svg changes.svg plus.svg
   xmark.svg pin.svg pin-off.svg
   split-right.svg split-down.svg zoom.svg unzoom.svg
+  terminal.svg spinner.svg check.svg layers.svg clock.svg
+  circle-check.svg square-pen.svg git-branch.svg
+  foot-left.svg foot-right.svg
+  win-min.svg win-max.svg win-restore.svg win-close.svg
 )
 for icon in "${ICONS[@]}"; do
   if [[ ! -f "$MOD_DIR/icons/$icon" ]]; then
@@ -69,7 +73,13 @@ for icon in "${ICONS[@]}"; do
     exit 1
   fi
 done
-echo "All ${#ICONS[@]} mod icons present."
+EXT_SVGS="$(grep -rn 'mods/' "$MOD_DIR" --include='*.js' | grep -v 'mods/session-sidebar/' | grep '\.svg' || true)"
+if [[ -n "$EXT_SVGS" ]]; then
+  echo "Found external shipped-mod SVG reference in $MOD_DIR:" >&2
+  echo "$EXT_SVGS" >&2
+  exit 1
+fi
+echo "All ${#ICONS[@]} mod icons present (zero external mod SVG dependencies)."
 
 echo ""
 echo "All Herdr Session Sidebar checks passed."

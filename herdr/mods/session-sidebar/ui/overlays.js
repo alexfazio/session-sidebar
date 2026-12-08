@@ -65,7 +65,6 @@ import {
 } from "./actions.js";
 import {
   appTile,
-  chromeIcon,
   formatShortcut,
   glassPalette,
   markFill,
@@ -108,7 +107,7 @@ function menuCheckbox(t, checked, highlighted = false) {
     )
     .items_center()
     .justify_center()
-    .when(checked, (el) => el.child(chromeIcon("check", 10.5).text_color(highlighted ? g.menuAccent : "#ffffff")));
+    .when(checked, (el) => el.child(ownIcon("check", 10.5).text_color(highlighted ? g.menuAccent : "#ffffff")));
 }
 
 function menuRow(t, id, {
@@ -173,7 +172,7 @@ function menuRow(t, id, {
   }
   if (value) row = row.child(div().flex_initial().min_w(0).max_w(96).truncate().text_size(11.5).text_color(metaColor).child(value));
   if (hint) row = row.child(div().flex_none().text_size(11.5).text_color(metaColor).child(hint));
-  if (checked) row = row.child(chromeIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText));
+  if (checked) row = row.child(ownIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText));
   if (chevron) row = row.child(ownIcon("chevron-right", 11.5).text_color(metaColor));
   return row;
 }
@@ -277,7 +276,7 @@ export class SidebarOverlay {
       .border_color(g.menuDivider)
       .child(div().px(8).pt(3).pb(4).text_size(11).font_semibold().text_color(g.menuSectionText).child("View & filter"))
       .child(menuRow(t, "vf-group", {
-        icon: chromeIcon("layers", 13.5),
+        icon: ownIcon("layers", 13.5),
         label: "Group by",
         value: GROUP_MODES[activeGroup],
         active: this.viewTab === "group",
@@ -288,7 +287,7 @@ export class SidebarOverlay {
         onHover: (cx) => setTab("group", cx),
       }))
       .child(menuRow(t, "vf-sort", {
-        icon: chromeIcon("clock", 13.5),
+        icon: ownIcon("clock", 13.5),
         label: "Sort by",
         value: SORT_SHORT_LABELS[state.sortBy] ?? SORT_MODES[state.sortBy],
         active: this.viewTab === "sort",
@@ -311,7 +310,7 @@ export class SidebarOverlay {
         onHover: (cx) => setTab("hosts", cx),
       }))
       .child(menuRow(t, "vf-status", {
-        icon: chromeIcon("circle-check", 13.5),
+        icon: ownIcon("circle-check", 13.5),
         label: "Status",
         value: statusVal,
         active: this.viewTab === "status",
@@ -572,7 +571,7 @@ export class SidebarOverlay {
             .justify_center()
             .gap(6)
             .px(16)
-            .child(chromeIcon("circle-check", 24).text_color(t.done))
+            .child(ownIcon("circle-check", 24).text_color(t.done))
             .child(div().text_size(12.5).font_medium().text_color(t.foreground).child("Nothing needs you"))
             .child(div().text_size(11.5).text_color(t.dim).child("Tabs waiting on you or failed appear here."))
         )
@@ -793,13 +792,13 @@ export class SidebarOverlay {
 
       const fromTabBar = Boolean(this.options.fromTabBar);
       items = [
-        { label: "Rename…", icon: chromeIcon("square-pen", 13.5), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
+        { label: "Rename…", icon: ownIcon("square-pen", 13.5), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
         { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 13.5), hint: shortcutHint("session-sidebar.toggle_pin"), disabled: tab.offline, action: () => { toggleTabPin(tab, vm.effectivePinnedIds); requestBodyRefresh(); } },
         ...(fromTabBar
           ? [{ label: "New tab", icon: ownIcon("plus", 13.5), hint: shortcutHint("tab.new"), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) }]
           : []),
         ...(tab.status === "done" || tab.status === "failed"
-          ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 13.5), hint: shortcutHint("session-sidebar.mark_seen"), action: () => { markTabSeen(tab); requestBodyRefresh(); } }]
+          ? [{ label: "Mark seen", icon: ownIcon("circle-check", 13.5), hint: shortcutHint("session-sidebar.mark_seen"), action: () => { markTabSeen(tab); requestBodyRefresh(); } }]
           : []),
         null,
         ...(!fromTabBar
@@ -823,7 +822,7 @@ export class SidebarOverlay {
 
       const worktreeAction = (label, action) => ({
         label,
-        icon: chromeIcon("git-branch", 13.5),
+        icon: ownIcon("git-branch", 13.5),
         action: () => openOverlay({
           mod: "worktree",
           kind: "dialog",
@@ -834,14 +833,14 @@ export class SidebarOverlay {
 
       items = [
         { label: "New tab", icon: ownIcon("plus", 13.5), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) },
-        { label: "Rename…", icon: chromeIcon("square-pen", 13.5), hint: shortcutHint("space.rename"), disabled: sp.offline, action: () => run("space.rename", { id: sp.id }) },
+        { label: "Rename…", icon: ownIcon("square-pen", 13.5), hint: shortcutHint("space.rename"), disabled: sp.offline, action: () => run("space.rename", { id: sp.id }) },
         ...(this.gitKind ? [worktreeAction("New worktree", "new"), worktreeAction("Open worktree", "open")] : []),
         ...(this.gitKind === "linked" ? [worktreeAction("Remove worktree", "remove")] : []),
-        { label: "Color", icon: chromeIcon("circle-check", 13.5), isColor: true, keepOpen: true, action: (_e, cx) => { this.colorsOpen = !this.colorsOpen; cx.notify(); } },
+        { label: "Color", icon: ownIcon("circle-check", 13.5), isColor: true, keepOpen: true, action: (_e, cx) => { this.colorsOpen = !this.colorsOpen; cx.notify(); } },
         null,
         { label: "Move up", icon: ownIcon("arrow-up", 13.5), disabled: upIndex === null || sp.offline, action: () => { if (upIndex !== null) run("space.move", { id: sp.id, index: upIndex }); } },
         { label: "Move down", icon: ownIcon("arrow-down", 13.5), disabled: downIndex === null || sp.offline, action: () => { if (downIndex !== null) run("space.move", { id: sp.id, index: downIndex }); } },
-        { label: "Collapse other spaces", icon: chromeIcon("layers", 13.5), action: () => { updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))); requestBodyRefresh(); } },
+        { label: "Collapse other spaces", icon: ownIcon("layers", 13.5), action: () => { updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))); requestBodyRefresh(); } },
         null,
         { label: "Close space", icon: ownIcon("xmark", 12.5), disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
       ];
@@ -969,7 +968,7 @@ export class SidebarOverlay {
                   .justify_center()
                   .rounded(4)
                   .bg(markFill(t, token))
-                  .when(token === selectedColor, (el) => el.child(chromeIcon("check", 10.5).text_color("#ffffff")))
+                  .when(token === selectedColor, (el) => el.child(ownIcon("check", 10.5).text_color("#ffffff")))
               )
           ));
         return [row, swatches];

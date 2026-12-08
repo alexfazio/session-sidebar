@@ -244,7 +244,7 @@ export class SheetTabs {
     const sheetColor = (onSheet.find((p) => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
     const sheetInk = sheetColor && inkOn(sheetColor);
     const closeInk = sheetColor && mixHex(sheetColor, sheetInk, 0.78);
-    const foot = (side) => svg(`mods/sheet-tabs/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
+    const foot = (side) => ownIcon(`foot-${side}`, 9).absolute().bottom(0).text_color(sheetColor ?? t.background);
 
     const item = (c, i) => {
       const lead = allPanes.find((p) => p.tab === c.id && p.program?.agent) ?? allPanes.find((p) => p.tab === c.id);
@@ -314,7 +314,7 @@ export class SheetTabs {
         )
         .child(div().min_w(0).max_w(170).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), (el) => el.child(ownIcon("unzoom", 12).text_color(t.accent)))
-        .when(!squeeze && c.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(!squeeze && c.status === "working", (el) => el.child(ownIcon("spinner", 12).text_color(t.working).spin(900)))
         .when(!squeeze && Boolean(tabStatusDot), (el) => el.child(tabStatusDot))
         .when(!squeeze, (el) =>
           el.child(
@@ -384,7 +384,7 @@ export class SheetTabs {
         .when(panelLabels, (el) => el.child(label));
     };
 
-    const windowIcon = (name) => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
+    const windowIcon = (name) => ownIcon(`win-${name}`, windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
 
     return h_flex()

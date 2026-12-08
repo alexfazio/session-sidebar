@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, spaces, updates } from "herdr";
 import { LOCAL_HOST_LABEL } from "../lib/model.js";
-import { chromeIcon, glassPalette, ownIcon } from "./icons.js";
+import { glassPalette, ownIcon } from "./icons.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 
 function footerIconBtn(t, g, id, glyph, label, onClick, iconSize = 17) {
@@ -225,7 +225,7 @@ export function renderMachinesDropup(t, {
         )
         .child(div().flex_1().min_w(0).truncate().child(it.label))
         .when(Boolean(it.checked), (el) =>
-          el.child(chromeIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText))
+          el.child(ownIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText))
         );
     })
   );
