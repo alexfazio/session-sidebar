@@ -317,8 +317,8 @@ export function openViewMenu(at = { x: 162, y: 46 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 452,
-    height: 282,
+    width: 432,
+    height: 256,
     at,
     props: { overlayView: "view", tab: "group" },
   });
@@ -328,8 +328,8 @@ export function openStatusFilterMenu(at = { x: 204, y: 46 }) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 234,
-    height: 272,
+    width: 220,
+    height: 240,
     at,
     props: { overlayView: "status" },
   });
@@ -346,15 +346,27 @@ export function openInboxPopover(at = { x: 238, y: 46 }) {
   });
 }
 
-export function openTabMenu(tab, groupKey = null, { fromTabBar = false } = {}) {
-  const hasMarkSeen = tab.status === "done" || tab.status === "failed";
-  const height = fromTabBar
-    ? (hasMarkSeen ? 210 : 178)
-    : (hasMarkSeen ? 250 : 218);
+export function openPicker() {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 244,
+    at: "top",
+    offset: 52,
+    width: 388,
+    height: 0.76,
+    props: { overlayView: "picker" },
+  });
+}
+
+export function openTabMenu(tab, groupKey = null, { fromTabBar = false } = {}) {
+  const hasMarkSeen = tab.status === "done" || tab.status === "failed";
+  const height = fromTabBar
+    ? (hasMarkSeen ? 176 : 150)
+    : (hasMarkSeen ? 212 : 186);
+  openOverlay({
+    mod: "session-sidebar",
+    kind: "popup",
+    width: 240,
     height,
     props: { overlayView: "menu", menu: "tab", tabId: tab.id, groupKey, fromTabBar },
   });
@@ -364,8 +376,8 @@ export function openSpaceMenu(space) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 236,
-    height: 340,
+    width: 232,
+    height: 292,
     props: { overlayView: "menu", menu: "space", spaceId: space.id },
   });
 }
@@ -374,8 +386,8 @@ export function openHostMenu(host) {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 216,
-    height: 150,
+    width: 208,
+    height: host.local ? 42 : 68,
     props: { overlayView: "menu", menu: "host", hostKey: host.key },
   });
 }
@@ -384,8 +396,8 @@ export function openPinnedMenu() {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 196,
-    height: 54,
+    width: 188,
+    height: 42,
     props: { overlayView: "menu", menu: "pinned" },
   });
 }
@@ -394,8 +406,8 @@ export function openMachinesMenu() {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 224,
-    height: 320,
+    width: 218,
+    height: 228,
     props: { overlayView: "menu", menu: "machines" },
   });
 }
@@ -404,8 +416,8 @@ export function openTopbarMenu() {
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
-    width: 224,
-    height: 112,
+    width: 218,
+    height: 94,
     props: { overlayView: "menu", menu: "topbar" },
   });
 }

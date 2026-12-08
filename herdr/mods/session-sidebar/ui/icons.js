@@ -146,6 +146,17 @@ export function glassPalette(t) {
       sectionText: "#8f959f",
       tabText: "#c6ccd4",
       tabTextStrong: "#eff2f6",
+      menuBg: "#25272b",
+      menuText: "#f2f2f5",
+      menuIcon: "#e5e5ea",
+      menuHint: "#ffffff66",
+      menuDivider: "#ffffff18",
+      menuAccent: "#2176e8",
+      pickerAccent: "#1a73e8",
+      menuAccentText: "#ffffff",
+      menuAccentHint: "#ffffffcc",
+      menuInputBg: "#ffffff10",
+      menuSectionText: "#ffffff72",
     };
   }
   return {
@@ -180,6 +191,17 @@ export function glassPalette(t) {
     sectionText: "#96999f",
     tabText: "#3b3f47",
     tabTextStrong: "#1c1f24",
+    menuBg: "#f5f5f7",
+    menuText: "#1d1d1f",
+    menuIcon: "#2c2c2e",
+    menuHint: "#00000068",
+    menuDivider: "#00000014",
+    menuAccent: "#2b8ffc",
+    pickerAccent: "#0066f5",
+    menuAccentText: "#ffffff",
+    menuAccentHint: "#ffffffcc",
+    menuInputBg: "#0000000b",
+    menuSectionText: "#00000072",
   };
 }
 

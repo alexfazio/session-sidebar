@@ -6,6 +6,7 @@ import { layout, props, theme, window } from "herdr";
 import { SidebarBody } from "./ui/body.js";
 import { SidebarOverlay } from "./ui/overlays.js";
 import { renderPaneHeader } from "./ui/pane_header.js";
+import { SidebarPicker } from "./ui/picker.js";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR, expanded, findNode, rememberWidth } from "./ui/sidebar_layout.js";
 import { SheetTabs } from "./ui/tabs.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -13,6 +14,10 @@ import { renderTopbar } from "./ui/topbar.js";
 export default class SessionSidebar extends View {
   init(_props, cx) {
     const options = props() ?? {};
+    if (options.overlayView === "picker") {
+      this.picker = new SidebarPicker(cx);
+      return;
+    }
     if (options.overlayView) {
       this.overlay = new SidebarOverlay(options, cx);
       return;
@@ -31,6 +36,7 @@ export default class SessionSidebar extends View {
 
   render(cx) {
     const t = theme();
+    if (this.picker) return this.picker.render(t);
     if (this.overlay) return this.overlay.render(t);
     if (this.part === "tabs") {
       return this.tabs ? this.tabs.render(t, cx) : div().size_full();

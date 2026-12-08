@@ -43,6 +43,7 @@ import {
   markTabSeen,
   openHostMenu,
   openInboxPopover,
+  openPicker,
   openPinnedMenu,
   openSpaceMenu,
   openTabMenu,
@@ -222,6 +223,9 @@ export class SidebarBody {
         break;
       case "open_inbox":
         openInboxPopover();
+        break;
+      case "open_picker":
+        openPicker();
         break;
       case "toggle_pin":
         if (activeTab) toggleTabPin(activeTab, vm.effectivePinnedIds);

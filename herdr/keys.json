@@ -1,5 +1,6 @@
 {
   "layout:session-sidebar": {
+    "cmd-p": "session-sidebar.open_picker",
     "cmd-alt-f": "session-sidebar.focus_search",
     "cmd-.": "session-sidebar.toggle_activity",
     "cmd-shift-e": "session-sidebar.toggle_activity",
