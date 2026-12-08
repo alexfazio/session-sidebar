@@ -1295,7 +1295,7 @@ export class SidebarBody {
       .child(renderFooterBar(t, { narrow: true }));
   }
 
-  render(t, narrow) {
+  render(t, narrow, sidebarWidth = 264) {
     const g = glassPalette(t);
     const state = readState();
     const query = readQuery();
@@ -1493,7 +1493,7 @@ export class SidebarBody {
         renderFooterBar(t, {
           narrow: false,
           searchEl: this.renderSearch(t, g, query),
-          compactMachine: this.searchFocused || Boolean(query),
+          sidebarWidth,
         })
       );
   }
