@@ -81,6 +81,7 @@ function savedPanels() {
 export class SheetTabs {
   constructor() {
     this.pressed = null;
+    this.hoveredTabId = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     this.rowWidth = undefined;
@@ -209,7 +210,7 @@ export class SheetTabs {
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
     const restore = sidebar?.hidden ? 28 : 0;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
-    const left = Math.max(compact ? 4 : 11, lightsPadding);
+    const left = Math.max(compact ? 4 : 2, lightsPadding);
     const right = compact ? 4 : 12;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
@@ -251,7 +252,8 @@ export class SheetTabs {
       const name = tabLabel(c, lead);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
-      const squeeze = c.active && narrowTab;
+      const squeeze = narrowTab;
+      const showClose = !squeeze && (c.active || this.hoveredTabId === c.id);
       const tabStatusDot = (c.status === "blocked" || c.status === "failed" || c.status === "done")
         ? div().size(6).rounded_full().flex_none().bg(statusColor(t, c.status))
         : null;
@@ -266,14 +268,23 @@ export class SheetTabs {
         .items_center()
         .flex_none()
         .text_size(12.5)
-        .when(c.active, (el) =>
-          el
-            .bg(sheetColor ?? t.background)
-            .font_medium()
-            .when(Number.isFinite(tabWidth), (tabEl) => tabEl.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name))
-        )
+        .font_medium()
+        .when(Number.isFinite(tabWidth), (tabEl) => tabEl.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))))
+        .tooltip(name)
+        .when(c.active, (el) => el.bg(sheetColor ?? t.background))
         .when(!programSheet, (el) => el.hover((s) => s.bg(g.hover)))
         .text_color(ink)
+        .on_hover((over, c2) => {
+          if (over) {
+            if (this.hoveredTabId !== c.id) {
+              this.hoveredTabId = c.id;
+              c2.notify();
+            }
+          } else if (this.hoveredTabId === c.id) {
+            this.hoveredTabId = null;
+            c2.notify();
+          }
+        })
         .on_mouse_down("left", (e, c2) => {
           c2.stop_propagation();
           this.pressed = c.id;
@@ -302,23 +313,29 @@ export class SheetTabs {
         .when(!squeeze && Boolean(c.zoomed), (el) => el.child(ownIcon("unzoom", 12).text_color(t.accent)))
         .when(!squeeze && c.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && Boolean(tabStatusDot), (el) => el.child(tabStatusDot))
-        .when(c.active && !squeeze, (el) =>
+        .when(!squeeze, (el) =>
           el.child(
-            div()
-              .id(`close-${c.id}`)
-              .flex_none()
-              .text_color(closeInk ?? t.dim)
-              .hover((s) => s.text_color(ink))
-              .accessibility_label("Close tab")
-              .tooltip("Close tab")
-              .on_mouse_down("left", stop)
-              .on_click((_e, c2) => {
-                c2.stop_propagation();
-                const tabObj = collectSnapshot().tabsById.get(c.id);
-                if (tabObj) closeTabWithConfirm(tabObj);
-                else run("tab.close", { id: c.id });
-              })
-              .child(ownIcon("xmark", 11.5))
+            showClose
+              ? h_flex()
+                  .id(`close-${c.id}`)
+                  .size(16)
+                  .flex_none()
+                  .items_center()
+                  .justify_center()
+                  .rounded(4)
+                  .text_color(c.active ? (closeInk ?? t.dim) : t.dim)
+                  .hover((s) => s.text_color(ink))
+                  .accessibility_label("Close tab")
+                  .tooltip("Close tab")
+                  .on_mouse_down("left", stop)
+                  .on_click((_e, c2) => {
+                    c2.stop_propagation();
+                    const tabObj = collectSnapshot().tabsById.get(c.id);
+                    if (tabObj) closeTabWithConfirm(tabObj);
+                    else run("tab.close", { id: c.id });
+                  })
+                  .child(ownIcon("xmark", 11.5))
+              : div().size(16).flex_none()
           )
         );
 
@@ -328,11 +345,10 @@ export class SheetTabs {
         .h(TAB_HEIGHT)
         .items_start()
         .flex_none()
-        .when(c.active && !compact, (el) => el.px(9))
         .when(i <= active, (el) => el.on_size_change((_size, c2) => { this.scroll.scroll_to_item(active); c2.notify(); }))
         .child(tab)
-        .when(c.active && !compact, (el) => el.child(foot("left").left(0)))
-        .when(c.active && !compact, (el) => el.child(foot("right").right(0)));
+        .when(c.active && !compact, (el) => el.child(foot("left").left(-9)))
+        .when(c.active && !compact, (el) => el.child(foot("right").right(-9)));
     };
 
     const panel = findNode(root, "panel");
@@ -419,6 +435,7 @@ export class SheetTabs {
               .id("tab-scroll")
               .h_full()
               .items_end()
+              .when(!compact, (el) => el.px(9))
               .overflow_x_scroll()
               .track_scroll(this.scroll)
               .on_size_change((_size, c2) => {
