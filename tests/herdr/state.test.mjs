@@ -19,6 +19,7 @@ import {
   markTabSeenInState,
   isTabMarkedSeen,
   toggleCollapseKey,
+  expandCollapsedKeys,
   toggleCollapseAllSpaces,
   collapseOtherSpaces,
   pushClosedTab,
@@ -226,6 +227,11 @@ test("collapse helpers and closed-tab stack behave predictably", () => {
   // Collapse others keeps target open
   s = collapseOtherSpaces(s, "s2", ["s1", "s2", "s3"]);
   assert.deepEqual(s.collapsed.sort(), ["space:s1", "space:s3"]);
+
+  // expandCollapsedKeys removes only the requested keys and returns the same reference when unchanged
+  const expanded = expandCollapsedKeys(s, ["space:s1", "host:mbp"]);
+  assert.deepEqual(expanded.collapsed, ["space:s3"]);
+  assert.strictEqual(expandCollapsedKeys(expanded, ["space:s1"]), expanded);
 
   // Closed-tab stack LIFO capped cleanly
   s = pushClosedTab(s, { spaceId: "s1", name: "CICD-623", folder: "/tmp/a" });

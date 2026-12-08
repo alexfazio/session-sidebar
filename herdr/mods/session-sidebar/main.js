@@ -55,6 +55,6 @@ export default class SessionSidebar extends View {
       rememberWidth(root, node);
       return renderTopbar(t, narrow, mac);
     }
-    return this.body ? this.body.render(t, narrow, width) : div().size_full();
+    return this.body ? this.body.render(t, narrow, width, cx) : div().size_full();
   }
 }

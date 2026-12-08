@@ -434,6 +434,28 @@ export function nextAttentionTab(attentionTabs, activeTabId, dir = 1) {
   return attentionTabs[nextIdx];
 }
 
+// Returns the collapsed-state keys (host/space/section) that hold `tabId` in the current view
+// so selecting a tab from the tab bar, Cmd-P picker, or shortcuts can auto-expand its group.
+export function activeTabRevealKeys(vm, tabId) {
+  if (!vm || !tabId) return [];
+  if (vm.mode === "activity" || vm.mode === "status") {
+    const sec = (vm.activitySections ?? []).find((s) => s.tabs.some((tb) => tb.id === tabId));
+    return sec ? [sec.key] : [];
+  }
+  if ((vm.pinnedTabs ?? []).some((tb) => tb.id === tabId)) {
+    return ["sec:pinned"];
+  }
+  if (vm.mode === "space") {
+    const spSec = (vm.spaceSections ?? []).find((s) => s.tabs.some((tb) => tb.id === tabId));
+    return spSec ? [`space:${spSec.space.id}`] : [];
+  }
+  for (const hSec of vm.hostSections ?? []) {
+    const spSec = hSec.spaces.find((s) => s.tabs.some((tb) => tb.id === tabId));
+    if (spSec) return [`host:${hSec.host.key}`, `space:${spSec.space.id}`];
+  }
+  return [];
+}
+
 // Strict 1:1 Herdr Space rule: tab.move only reorders within its own space.
 // Returns 1-based target index for `run("tab.move", { id: sourceTabId, index })`, or null if invalid.
 export function computeTabMoveIndex(snapshot, sourceTabId, targetTabId, after = false) {

@@ -13,6 +13,7 @@ import {
   stepActivityTab,
   closeFallbackTabIds,
   nextTabAfterClose,
+  activeTabRevealKeys,
 } from "../../herdr/mods/session-sidebar/lib/view_model.js";
 
 function makeFixtureSnapshot(stateOverrides = {}) {
@@ -398,4 +399,27 @@ test("nextTabAfterClose selects next tab in same section, else previous in same 
   assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-dev" }, "t-dev")?.id, "t-cicd");
   // Closing t-fail (last tab overall) -> selects t-eval (previous in sp-remote)
   assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-fail" }, "t-fail")?.id, "t-eval");
+});
+
+test("activeTabRevealKeys identifies collapsed ancestor keys across Host, Space, Activity, and Pinned views", () => {
+  // Host view: unpinned tab on remote host needs both host:<key> and space:<id>; pinned tab needs sec:pinned
+  const { snap: hostSnap, state: hostState } = makeFixtureSnapshot({ activity: false });
+  const hostVm = buildViewModel(hostSnap, hostState, "");
+  assert.deepEqual(activeTabRevealKeys(hostVm, "t-eval"), ["host:hetzner-devbox", "space:sp-remote"]);
+  assert.deepEqual(activeTabRevealKeys(hostVm, "t-cicd"), ["host:local", "space:sp-cicd"]);
+  assert.deepEqual(activeTabRevealKeys(hostVm, "t-dev"), ["sec:pinned"]);
+
+  // Space view: unpinned tab needs space:<id>; pinned tab needs sec:pinned
+  const { snap: spaceSnap, state: spaceState } = makeFixtureSnapshot({ activity: false, groupBy: "space" });
+  const spaceVm = buildViewModel(spaceSnap, spaceState, "");
+  assert.deepEqual(activeTabRevealKeys(spaceVm, "t-eval"), ["space:sp-remote"]);
+  assert.deepEqual(activeTabRevealKeys(spaceVm, "t-dev"), ["sec:pinned"]);
+
+  // Activity view: tab needs its Activity section key (sec:pinned, sec:working, sec:done, etc.)
+  const { snap: actSnap, state: actState } = makeFixtureSnapshot({ activity: true });
+  const actVm = buildViewModel(actSnap, actState, "");
+  assert.deepEqual(activeTabRevealKeys(actVm, "t-dev"), ["sec:pinned"]);
+  assert.deepEqual(activeTabRevealKeys(actVm, "t-cicd"), ["status:working"]);
+  assert.deepEqual(activeTabRevealKeys(actVm, "t-eval"), ["status:done"]);
+  assert.deepEqual(activeTabRevealKeys(actVm, "missing-tab"), []);
 });

@@ -50,8 +50,21 @@ export function updateState(fn) {
   return writeState(fn(readState()));
 }
 
+const SHARED_REVEAL_SEQ_KEY = "session-sidebar.revealSeq";
+
 export function requestBodyRefresh() {
   if (!checking()) run("session-sidebar.refresh");
+}
+
+export function readRevealSeq() {
+  const n = shared(SHARED_REVEAL_SEQ_KEY);
+  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+}
+
+export function requestRevealActiveTab() {
+  if (checking()) return;
+  setShared(SHARED_REVEAL_SEQ_KEY, readRevealSeq() + 1);
+  requestBodyRefresh();
 }
 
 export function readQuery() {
@@ -139,6 +152,7 @@ export function collectSnapshot({ gitByKey = {}, coreMachines = [], spaceColors 
 export function selectTab(tab) {
   if (!tab || tab.offline) return;
   run("tab.select", { id: tab.id });
+  requestRevealActiveTab();
 }
 
 export function toggleTabPin(tab, effectivePinnedIds) {

@@ -287,6 +287,14 @@ export function toggleCollapseKey(state, key) {
   return { ...state, collapsed: [...set] };
 }
 
+export function expandCollapsedKeys(state, keysToExpand) {
+  if (!state?.collapsed?.length || !keysToExpand?.length) return state;
+  const drop = new Set(keysToExpand);
+  const next = state.collapsed.filter((k) => !drop.has(k));
+  if (next.length === state.collapsed.length) return state;
+  return { ...state, collapsed: next };
+}
+
 export function toggleCollapseAllSpaces(state, spaceIds) {
   const keys = uniqueStrings(spaceIds).map((id) => `space:${id}`);
   if (!keys.length) return state;

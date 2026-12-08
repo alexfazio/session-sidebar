@@ -17,7 +17,7 @@ import {
   window,
 } from "herdr";
 import { cleanAgentTitle } from "../lib/model.js";
-import { closeTabWithConfirm, collectSnapshot, openTabMenu } from "./actions.js";
+import { closeTabWithConfirm, collectSnapshot, openTabMenu, requestRevealActiveTab } from "./actions.js";
 import { glassPalette, ownIcon, statusColor } from "./icons.js";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -294,7 +294,10 @@ export class SheetTabs {
           const from = this.pressed;
           this.pressed = null;
           if (from && from !== c.id && shown.some((tb) => tb.id === from)) run("tab.move", { id: from, index: i + 1 });
-          else run("tab.select", { id: c.id });
+          else {
+            run("tab.select", { id: c.id });
+            requestRevealActiveTab();
+          }
         })
         .on_mouse_down("right", (_e, c2) => {
           c2.stop_propagation();
