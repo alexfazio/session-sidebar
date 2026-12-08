@@ -2,7 +2,7 @@
 // - View & filter (2-column popover: Group by / Sort by / Hosts / Status)
 // - Direct Status filter (right-click Activity Eye)
 // - Inbox ("Needs attention" popover)
-// - Context menus (Tab, Space with 6-color Herdr swatch strip + git worktree, Host, Pinned, Machines)
+// - Context menus (Tab, Space with 6-color Herdr swatch strip + git worktree, Host, Pinned)
 // - Confirm dialog (closing busy tab or closing other tabs in space)
 
 import { div } from "gpui-kit";
@@ -192,7 +192,7 @@ export class SidebarOverlay {
     this.coreMachines = [];
 
     if (checking()) return;
-    if (options.overlayView === "view" || (options.overlayView === "menu" && options.menu === "machines")) {
+    if (options.overlayView === "view") {
       cx.spawn(async (c) => {
         try {
           const list = await fetchCoreMachines();
@@ -855,23 +855,6 @@ export class SidebarOverlay {
     } else if (kind === "pinned") {
       items = [
         { label: "Unpin all", icon: ownIcon("pin-off", 13.5), disabled: vm.effectivePinnedIds.length === 0, action: () => { unpinAllTabs(snap); requestBodyRefresh(); } },
-      ];
-    } else if (kind === "machines") {
-      const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
-      items = [
-        ...snap.hosts.map((h) => ({
-          label: h.online ? h.name : `${h.name} (${h.state})`,
-          icon: ownIcon(h.local ? "laptop" : "globe", 13.5),
-          checked: (h.machine ?? null) === activeMachine,
-          action: () => {
-            const first = spaces().find((s) => (s.machine ?? null) === (h.machine ?? null));
-            if (first) run("space.select", { id: first.id });
-            else run("space.new", { machine: h.machine ?? "" });
-          },
-        })),
-        null,
-        { label: "Add machine", icon: ownIcon("plus", 13.5), action: () => run("mod.open", { name: "machine-add" }) },
-        { label: "Manage machines", icon: ownIcon("gear", 13.5), action: () => run("app.settings", { section: "machines" }) },
       ];
     } else if (kind === "topbar") {
       items = [

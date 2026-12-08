@@ -58,7 +58,7 @@ echo "==> [4/4] Verify every required mod icon exists"
 ICONS=(
   sidebar-left.svg filter.svg eye.svg eye-fill.svg bell.svg
   laptop.svg globe.svg plus-circle.svg space-new.svg
-  chevron-right.svg chevron-down.svg star-fill.svg search.svg gear.svg
+  chevron-right.svg chevron-down.svg chevron-up.svg star-fill.svg search.svg gear.svg
   arrow-up.svg arrow-down.svg files.svg changes.svg plus.svg
   xmark.svg pin.svg pin-off.svg
   split-right.svg split-down.svg zoom.svg unzoom.svg

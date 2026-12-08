@@ -72,7 +72,7 @@ import {
   statusColor,
   statusMark,
 } from "./icons.js";
-import { renderFooterBar } from "./footer.js";
+import { renderFooterBar, renderMachinesDropup } from "./footer.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 import { SidebarWatcher } from "./watcher.js";
 
@@ -162,6 +162,10 @@ export class SidebarBody {
     this.activityNavAnchor = null;
     this.lastActiveCloseTrack = null;
     this.searchFocused = false;
+    this.machinesOpen = false;
+    this.machinesHoveredIdx = -1;
+    this.machinesDismissedAt = 0;
+    this.machinesFocus = cx.focus_handle();
     this.watcher = new SidebarWatcher(cx);
 
     const initialQuery = readQuery();
@@ -172,6 +176,8 @@ export class SidebarBody {
     });
     this.input.on("focus", (_e, c) => {
       this.searchFocused = true;
+      this.machinesOpen = false;
+      this.machinesHoveredIdx = -1;
       c.notify();
     });
     this.input.on("blur", (_e, c) => {
@@ -202,9 +208,37 @@ export class SidebarBody {
     this.watcher.close();
   }
 
+  closeMachinesDropup(cx, { markDismissed = false } = {}) {
+    if (!this.machinesOpen) return;
+    this.machinesOpen = false;
+    this.machinesHoveredIdx = -1;
+    if (markDismissed) this.machinesDismissedAt = Date.now();
+    cx?.notify();
+  }
+
+  toggleMachinesDropup(cx) {
+    if (this.machinesOpen) {
+      this.closeMachinesDropup(cx);
+      return;
+    }
+    // Ignore the same-press bubble after on_mouse_down_out already folded the menu on this click.
+    if (Date.now() - this.machinesDismissedAt < 150) {
+      this.machinesDismissedAt = 0;
+      return;
+    }
+    this.machinesOpen = true;
+    this.machinesHoveredIdx = -1;
+    this.machinesFocus.focus();
+    cx.notify();
+  }
+
   handleCommand(cmd, cx) {
     if (cmd === "refresh") {
       return;
+    }
+    if (this.machinesOpen) {
+      this.machinesOpen = false;
+      this.machinesHoveredIdx = -1;
     }
     const snap = this.buildLiveSnapshot();
     const state = readState();
@@ -1307,7 +1341,10 @@ export class SidebarBody {
     const vm = buildViewModel(snap, state, query);
     this.syncSideEffects(snap, vm);
 
-    if (narrow) return this.renderRail(t, g, snap, vm);
+    if (narrow) {
+      this.machinesOpen = false;
+      return this.renderRail(t, g, snap, vm);
+    }
 
     const rows = [];
 
@@ -1462,6 +1499,7 @@ export class SidebarBody {
     return v_flex()
       .size_full()
       .min_h(0)
+      .relative()
       .text_size(12.5)
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelDrag(cx);
@@ -1498,7 +1536,31 @@ export class SidebarBody {
           narrow: false,
           searchEl: this.renderSearch(t, g, query),
           sidebarWidth,
+          machinesOpen: this.machinesOpen,
+          onToggleMachines: (cx) => this.toggleMachinesDropup(cx),
         })
+      )
+      .when(this.machinesOpen, (el) =>
+        el.child(
+          renderMachinesDropup(t, {
+            hosts: snap.hosts,
+            sidebarWidth,
+            hoveredIdx: this.machinesHoveredIdx,
+            focusHandle: this.machinesFocus,
+            onHoverChange: (idx, cx) => {
+              if (this.machinesHoveredIdx !== idx) {
+                this.machinesHoveredIdx = idx;
+                cx.notify();
+              }
+            },
+            onKeyIndex: (idx, cx) => {
+              this.machinesHoveredIdx = idx;
+              cx.notify();
+            },
+            onClose: (cx) => this.closeMachinesDropup(cx),
+            onDismissOutside: (cx) => this.closeMachinesDropup(cx, { markDismissed: true }),
+          })
+        )
       );
   }
 }

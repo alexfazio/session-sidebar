@@ -402,16 +402,6 @@ export function openPinnedMenu() {
   });
 }
 
-export function openMachinesMenu() {
-  openOverlay({
-    mod: "session-sidebar",
-    kind: "popup",
-    width: 218,
-    height: 228,
-    props: { overlayView: "menu", menu: "machines" },
-  });
-}
-
 export function openTopbarMenu() {
   openOverlay({
     mod: "session-sidebar",
