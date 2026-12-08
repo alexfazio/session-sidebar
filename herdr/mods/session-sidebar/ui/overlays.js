@@ -700,18 +700,26 @@ export class SidebarOverlay {
         }
       }
 
+      const fromTabBar = Boolean(this.options.fromTabBar);
       items = [
         { label: "Rename…", icon: chromeIcon("square-pen", 14), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
-        { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 14), disabled: tab.offline, action: () => { toggleTabPin(tab, vm.effectivePinnedIds); requestBodyRefresh(); } },
+        { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 14), hint: shortcutHint("session-sidebar.toggle_pin"), disabled: tab.offline, action: () => { toggleTabPin(tab, vm.effectivePinnedIds); requestBodyRefresh(); } },
+        ...(fromTabBar
+          ? [{ label: "New tab", icon: ownIcon("plus", 14), hint: shortcutHint("tab.new"), disabled: sp.offline, action: () => run("tab.new", { space: sp.id }) }]
+          : []),
         ...(tab.status === "done" || tab.status === "failed"
           ? [{ label: "Mark seen", icon: chromeIcon("circle-check", 14), hint: shortcutHint("session-sidebar.mark_seen"), action: () => { markTabSeen(tab); requestBodyRefresh(); } }]
           : []),
         null,
-        { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
-        { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: !onDown || tab.offline, action: onDown ?? (() => {}) },
-        null,
+        ...(!fromTabBar
+          ? [
+              { label: "Move up", icon: ownIcon("arrow-up", 14), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
+              { label: "Move down", icon: ownIcon("arrow-down", 14), disabled: !onDown || tab.offline, action: onDown ?? (() => {}) },
+              null,
+            ]
+          : []),
         { label: "Close other tabs in space", icon: ownIcon("xmark", 13.5), disabled: sp.tabIds.length <= 1 || tab.offline, action: () => closeOtherTabsWithConfirm(sp, tab.id, snap) },
-        { label: "Close tab", icon: ownIcon("xmark", 13.5), danger: true, disabled: tab.offline, action: () => closeTabWithConfirm(tab) },
+        { label: "Close tab", icon: ownIcon("xmark", 13.5), hint: shortcutHint("session-sidebar.close_tab") || shortcutHint("tab.close"), danger: true, disabled: tab.offline, action: () => closeTabWithConfirm(tab) },
       ];
     } else if (kind === "space") {
       const sp = snap.spacesById.get(this.options.spaceId);

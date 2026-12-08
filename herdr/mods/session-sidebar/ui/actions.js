@@ -346,13 +346,17 @@ export function openInboxPopover(at = { x: 238, y: 46 }) {
   });
 }
 
-export function openTabMenu(tab, groupKey) {
+export function openTabMenu(tab, groupKey = null, { fromTabBar = false } = {}) {
+  const hasMarkSeen = tab.status === "done" || tab.status === "failed";
+  const height = fromTabBar
+    ? (hasMarkSeen ? 210 : 178)
+    : (hasMarkSeen ? 250 : 218);
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",
     width: 244,
-    height: 320,
-    props: { overlayView: "menu", menu: "tab", tabId: tab.id, groupKey },
+    height,
+    props: { overlayView: "menu", menu: "tab", tabId: tab.id, groupKey, fromTabBar },
   });
 }
 

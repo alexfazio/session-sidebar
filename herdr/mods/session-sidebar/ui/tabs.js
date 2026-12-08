@@ -17,7 +17,7 @@ import {
   window,
 } from "herdr";
 import { cleanAgentTitle } from "../lib/model.js";
-import { closeTabWithConfirm, collectSnapshot } from "./actions.js";
+import { closeTabWithConfirm, collectSnapshot, openTabMenu } from "./actions.js";
 import { glassPalette, ownIcon, statusColor } from "./icons.js";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -287,7 +287,8 @@ export class SheetTabs {
         })
         .on_mouse_down("right", (_e, c2) => {
           c2.stop_propagation();
-          openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } });
+          const tabObj = collectSnapshot().tabsById.get(c.id);
+          if (tabObj) openTabMenu(tabObj, null, { fromTabBar: true });
         })
         .when(Boolean(program?.icon), (el) =>
           el.child(
