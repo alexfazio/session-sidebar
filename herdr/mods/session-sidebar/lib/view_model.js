@@ -486,3 +486,14 @@ export function computeSpaceMoveIndex(rawSpaces, sourceSpaceId, targetSpaceId, a
   if (after) pos += 1;
   return pos + 1;
 }
+
+// Single fixed trailing slot in the top tab bar: status occupies the close-button slot
+// and swaps in-place to the close button on hover so tab widths never shift.
+export function resolveTabTrailingSlot({ active = false, hovered = false, status = null, squeeze = false } = {}) {
+  if (squeeze) return "none";
+  if (hovered) return "close";
+  if (status === "working") return "spinner";
+  if (status === "blocked" || status === "failed" || status === "done") return "dot";
+  if (active) return "close";
+  return "spacer";
+}

@@ -18,7 +18,21 @@ import {
   spaces,
   window,
 } from "herdr";
+import { recordMainHeight } from "../lib/browser_split.js";
 import { EMOJI_RE, formatTabTooltip, secondaryTabPanes, updateHostCache } from "../lib/model.js";
+import {
+  OVERLAY_SCROLLBAR_FADE_MS,
+  OVERLAY_SCROLLBAR_HOVER_LANE_WIDTH,
+  OVERLAY_SCROLLBAR_HOVER_LEAVE_MS,
+  OVERLAY_SCROLLBAR_HOVER_THUMB_WIDTH,
+  OVERLAY_SCROLLBAR_REST_LANE_WIDTH,
+  OVERLAY_SCROLLBAR_REST_THUMB_WIDTH,
+  OVERLAY_SCROLLBAR_RIGHT_INSET,
+  SIDEBAR_LIST_PAD_LEFT,
+  SIDEBAR_LIST_PAD_RIGHT,
+  computeOverlayScrollbar,
+  scrollIndexForTrackPosition,
+} from "../lib/scrollbar.js";
 import {
   STATUS_ORDER,
   expandCollapsedKeys,
@@ -77,6 +91,7 @@ import {
   statusMark,
 } from "./icons.js";
 import { renderFooterBar, renderMachinesDropup } from "./footer.js";
+import { renderLiquidGlassBackdrop } from "./liquid_glass.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 import { SidebarWatcher } from "./watcher.js";
 
@@ -129,28 +144,12 @@ function activityCalloutMeta(t, status) {
   return null;
 }
 
-function activePillBackdrop(g, isCard, hasCallout) {
-  const shape = (el) => (
-    !isCard
-      ? el.rounded_full()
-      : hasCallout
-        ? el.rounded(12)
-        : el.rounded(14)
-  );
-  if (g.dark) {
-    return [
-      shape(div().absolute().inset(-1).bg("#00000001").shadow_md().opacity(0.55)),
-      shape(div().absolute().inset(-1).bg(g.selected).border_1().border_color("#ffffff1c")),
-    ];
-  }
-  // Light mode Rex Liquid Glass capsule: calibrated to match Rex's soft upper halo (#f2f2f2)
-  // and 14pt ambient drop shadow (#e9e9e9 -> #f9f9fa) with a borderless luminous white surface.
-  return [
-    shape(div().absolute().top(-2).bottom(0).left(-1).right(-1).bg("#ffffff").shadow_md().opacity(0.32)),
-    shape(div().absolute().inset(-1).bg("#ffffff").shadow_lg().opacity(0.30)),
-    shape(div().absolute().inset(-1).bg("#ffffff").shadow_sm().opacity(0.14)),
-    shape(div().absolute().inset(-1).bg("#ffffff")),
-  ];
+function activePillBackdrop(g, { width, height, isCard, hasCallout }) {
+  const radius = !isCard ? height / 2 : hasCallout ? 14 : 16;
+  return div()
+    .absolute()
+    .inset(-1)
+    .children(renderLiquidGlassBackdrop(g, { width, height, radius, isCard, hasCallout }));
 }
 
 export class SidebarBody {
@@ -172,6 +171,16 @@ export class SidebarBody {
     this.machinesHoveredIdx = -1;
     this.machinesDismissedAt = 0;
     this.machinesFocus = cx.focus_handle();
+    this.scrollbarVisible = false;
+    this.scrollbarHovered = false;
+    this.scrollbarDragging = false;
+    this.scrollbarFadeGen = 0;
+    this.scrollbarSyncGen = 0;
+    this.scrollbarTrackBounds = null;
+    this.scrollbarItemCount = 0;
+    this.scrollbarLastThumbH = 28;
+    this.currentSidebarWidth = 264;
+    this.activePillSizes = new Map();
     this.watcher = new SidebarWatcher(cx);
 
     const initialQuery = readQuery();
@@ -211,7 +220,122 @@ export class SidebarBody {
   }
 
   close() {
+    this.scrollbarFadeGen++;
+    this.scrollbarSyncGen++;
     this.watcher.close();
+  }
+
+  scheduleScrollbarHide(cx, delayMs = OVERLAY_SCROLLBAR_FADE_MS) {
+    const gen = ++this.scrollbarFadeGen;
+    cx.timer.after(delayMs, (c) => {
+      if (gen !== this.scrollbarFadeGen || this.scrollbarHovered || this.scrollbarDragging) return;
+      if (!this.scrollbarVisible) return;
+      this.scrollbarVisible = false;
+      c.notify();
+    });
+  }
+
+  handleSidebarScroll(cx) {
+    if (checking()) return;
+    if (!this.scrollbarVisible) this.scrollbarVisible = true;
+    this.scheduleScrollbarHide(cx, OVERLAY_SCROLLBAR_FADE_MS);
+    cx.notify();
+    const syncGen = ++this.scrollbarSyncGen;
+    cx.timer.after(18, (c) => {
+      if (syncGen !== this.scrollbarSyncGen) return;
+      c.notify();
+    });
+  }
+
+  scrollListToTrackY(localY, trackHeight, thumbHeight, cx) {
+    const idx = scrollIndexForTrackPosition({
+      localY,
+      trackHeight,
+      thumbHeight,
+      itemCount: this.scrollbarItemCount,
+    });
+    if (idx === null) return;
+    this.scroll.scroll_to_item(idx);
+    this.scrollbarVisible = true;
+    this.scheduleScrollbarHide(cx, OVERLAY_SCROLLBAR_FADE_MS);
+    cx.notify();
+  }
+
+  renderOverlayScrollbar(g) {
+    const viewport = this.scroll.viewport_size();
+    const content = this.scroll.content_size();
+    const offset = this.scroll.offset();
+    const trackInset = 3;
+    const trackHeight = Math.max(0, (viewport?.height ?? 0) - trackInset * 2);
+    const geom = computeOverlayScrollbar({
+      offsetY: offset?.y ?? 0,
+      contentHeight: content?.height ?? 0,
+      viewportHeight: viewport?.height ?? 0,
+      trackHeight,
+    });
+    if (!geom) return null;
+
+    this.scrollbarLastThumbH = geom.thumbHeight;
+    const expanded = this.scrollbarHovered || this.scrollbarDragging;
+    const shown = this.scrollbarVisible || expanded;
+    const thumbW = expanded ? OVERLAY_SCROLLBAR_HOVER_THUMB_WIDTH : OVERLAY_SCROLLBAR_REST_THUMB_WIDTH;
+    const laneW = expanded ? OVERLAY_SCROLLBAR_HOVER_LANE_WIDTH : OVERLAY_SCROLLBAR_REST_LANE_WIDTH;
+
+    return div()
+      .id("ss-overlay-scrollbar")
+      .absolute()
+      .top(trackInset)
+      .bottom(trackInset)
+      .right(OVERLAY_SCROLLBAR_RIGHT_INSET)
+      .w(laneW)
+      .rounded_full()
+      .when(expanded, (el) => el.bg(g.scrollbarTrackHover).border_1().border_color(g.scrollbarTrackBorder))
+      .opacity(shown ? 1 : 0)
+      .transition("opacity", { duration: 180, easing: "ease-out" })
+      .cursor_pointer()
+      .on_hover((over, cx) => {
+        if (this.scrollbarHovered === over) return;
+        this.scrollbarHovered = over;
+        if (over) {
+          this.scrollbarFadeGen++;
+        } else if (!this.scrollbarDragging && this.scrollbarVisible) {
+          this.scheduleScrollbarHide(cx, OVERLAY_SCROLLBAR_HOVER_LEAVE_MS);
+        }
+        cx.notify();
+      })
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        const zoom = settings()?.zoom || 1;
+        if (e.bounds) {
+          this.scrollbarTrackBounds = {
+            top: e.bounds.y / zoom,
+            height: Math.max(1, e.bounds.height / zoom),
+          };
+        }
+        this.scrollbarDragging = true;
+        this.scrollbarFadeGen++;
+        const localY = (e.local_position?.y ?? 0) / zoom;
+        const h = this.scrollbarTrackBounds?.height ?? trackHeight;
+        this.scrollListToTrackY(localY, h, geom.thumbHeight, cx);
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        if (!this.scrollbarDragging) return;
+        this.scrollbarDragging = false;
+        this.scheduleScrollbarHide(cx, OVERLAY_SCROLLBAR_HOVER_LEAVE_MS);
+        cx.notify();
+      })
+      .child(
+        div()
+          .absolute()
+          .top(geom.thumbTop)
+          .right(expanded ? 1 : 1)
+          .w(thumbW)
+          .h(geom.thumbHeight)
+          .rounded_full()
+          .bg(expanded ? g.scrollbarThumbHover : g.scrollbarThumb)
+          .border_1()
+          .border_color(g.scrollbarThumbBorder)
+      );
   }
 
   closeMachinesDropup(cx, { markDismissed = false } = {}) {
@@ -776,9 +900,12 @@ export class SidebarBody {
       !isCard
         ? el.rounded_full()
         : callout
-          ? el.rounded(12)
-          : el.rounded(14)
+          ? el.rounded(14)
+          : el.rounded(16)
     );
+    const measuredActive = tab.active ? this.activePillSizes.get(rowId) : null;
+    const pillWidth = measuredActive?.w ?? Math.max(80, Math.round(this.currentSidebarWidth - SIDEBAR_LIST_PAD_LEFT - SIDEBAR_LIST_PAD_RIGHT));
+    const pillHeight = measuredActive?.h ?? (callout ? 78 : isTwoLine ? 44 : 30);
 
     const base = applyRowRadius(
       h_flex()
@@ -800,6 +927,18 @@ export class SidebarBody {
       .transition("opacity", { duration: 120, easing: "ease-out" })
       .cursor_pointer()
       .tooltip(formatTabTooltip(tab))
+      .when(tab.active, (el) =>
+        el.on_size_change(({ width, height }, cx) => {
+          const zoom = settings()?.zoom || 1;
+          const w = Math.round(width / zoom);
+          const h = Math.round(height / zoom);
+          const prev = this.activePillSizes.get(rowId);
+          if (prev && prev.w === w && prev.h === h) return;
+          if (this.activePillSizes.size > 32) this.activePillSizes.clear();
+          this.activePillSizes.set(rowId, { w, h });
+          cx.notify();
+        })
+      )
       .on_hover((over, cx) => {
         if (over) this.hoveredRow = rowId;
         else if (this.hoveredRow === rowId) this.hoveredRow = null;
@@ -809,7 +948,9 @@ export class SidebarBody {
         cx.stop_propagation();
         openTabMenu(tab, groupKey);
       })
-      .when(tab.active, (el) => el.children(activePillBackdrop(g, isCard, Boolean(callout))))
+      .when(tab.active, (el) =>
+        el.child(activePillBackdrop(g, { width: pillWidth, height: pillHeight, isCard, hasCallout: Boolean(callout) }))
+      )
       .child(
         div()
           .pt(isTwoLine ? 1 : 2)
@@ -1336,8 +1477,13 @@ export class SidebarBody {
     }
 
     return v_flex()
+      .id("ss-rail-root")
       .size_full()
       .min_h(0)
+      .on_size_change(({ height }) => {
+        const zoom = settings()?.zoom || 1;
+        recordMainHeight(height / zoom);
+      })
       .child(
         v_flex()
           .id("ss-rail-scroll")
@@ -1354,6 +1500,7 @@ export class SidebarBody {
   }
 
   render(t, narrow, sidebarWidth = 264, cx = null) {
+    this.currentSidebarWidth = sidebarWidth;
     const g = glassPalette(t);
     let state = readState();
     const query = readQuery();
@@ -1555,13 +1702,14 @@ export class SidebarBody {
 
     if (shouldReveal && activeTabRowIdx >= 0) {
       this.scroll.scroll_to_item(activeTabRowIdx);
-      if (!checking() && cx && revealHeadIdx >= 0 && activeTabRowIdx > revealHeadIdx && activeTabRowIdx - revealHeadIdx <= 4) {
+      if (!checking() && cx) {
         const expectedKey = revealKey;
         const headIdx = revealHeadIdx;
+        const shouldRevealHead = headIdx >= 0 && activeTabRowIdx > headIdx && activeTabRowIdx - headIdx <= 4;
         cx.timer.after(24, (c) => {
           if (this.lastRevealKey !== expectedKey) return;
-          this.scroll.scroll_to_item(headIdx);
-          c.notify();
+          if (shouldRevealHead) this.scroll.scroll_to_item(headIdx);
+          this.handleSidebarScroll(c);
         });
       }
     }
@@ -1579,40 +1727,65 @@ export class SidebarBody {
 
     const banner = this.renderFilterBanner(t, snap, state, vm);
     const drawer = this.renderDisconnectedDrawer(t, g, state, vm);
+    this.scrollbarItemCount = rows.length;
+    const overlayScrollbar = this.renderOverlayScrollbar(g);
 
     return v_flex()
+      .id("ss-body-root")
       .size_full()
       .min_h(0)
       .relative()
       .text_size(12.5)
+      .on_size_change(({ height }) => {
+        const zoom = settings()?.zoom || 1;
+        recordMainHeight(height / zoom);
+      })
       .on_window_mouse_move((e, cx) => {
+        if (this.scrollbarDragging) {
+          if (e.pressed_button !== "left") {
+            this.scrollbarDragging = false;
+            this.scheduleScrollbarHide(cx, OVERLAY_SCROLLBAR_HOVER_LEAVE_MS);
+            cx.notify();
+          } else if (this.scrollbarTrackBounds && e.position) {
+            const zoom = settings()?.zoom || 1;
+            const localY = e.position.y / zoom - this.scrollbarTrackBounds.top;
+            this.scrollListToTrackY(localY, this.scrollbarTrackBounds.height, this.scrollbarLastThumbH, cx);
+          }
+        }
         if (e.pressed_button !== "left") this.cancelDrag(cx);
       })
       .when(Boolean(banner), (el) => el.child(banner))
       .child(
-        v_flex()
-          .id("ss-scroll-list")
+        div()
+          .relative()
           .flex_1()
           .min_h(0)
-          .px(8)
-          .pb(6)
-          .gap(2)
-          .overflow_y_scrollbar()
-          .mode("scrolling")
-          .track_scroll(this.scroll)
-          .on_mouse_up("left", (_e, cx) => {
-            if (this.drag?.kind === "activity-section" && this.dragOver?.kind === "activity-section" && this.drag.id !== this.dragOver.id) {
-              const src = this.drag.id;
-              const over = this.dragOver;
-              this.drag = null;
-              this.dragOver = null;
-              updateState((s) => reorderActivitySections(s, src, over.id, over.after));
-              cx.notify();
-              return;
-            }
-            this.cancelDrag(cx);
-          })
-          .children(rows)
+          .child(
+            v_flex()
+              .id("ss-scroll-list")
+              .size_full()
+              .pl(SIDEBAR_LIST_PAD_LEFT)
+              .pr(SIDEBAR_LIST_PAD_RIGHT)
+              .pb(6)
+              .gap(2)
+              .overflow_y_scroll()
+              .track_scroll(this.scroll)
+              .on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))
+              .on_mouse_up("left", (_e, cx) => {
+                if (this.drag?.kind === "activity-section" && this.dragOver?.kind === "activity-section" && this.drag.id !== this.dragOver.id) {
+                  const src = this.drag.id;
+                  const over = this.dragOver;
+                  this.drag = null;
+                  this.dragOver = null;
+                  updateState((s) => reorderActivitySections(s, src, over.id, over.after));
+                  cx.notify();
+                  return;
+                }
+                this.cancelDrag(cx);
+              })
+              .children(rows.map((row) => row.on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))))
+          )
+          .when(Boolean(overlayScrollbar), (el) => el.child(overlayScrollbar))
       )
       .when(Boolean(drawer), (el) => el.child(drawer))
       .child(

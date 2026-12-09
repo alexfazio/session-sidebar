@@ -5,9 +5,12 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { home, panes, props, run } from "herdr";
+import { home, panes, props, run, settings, shared } from "herdr";
+import { getBrowserPaneMeta } from "../lib/browser_cdp.js";
+import { BROWSER_MOD_NAME, recordPaneWidth } from "../lib/browser_split.js";
 import { shortCwd } from "../lib/model.js";
 import { closeTabWithConfirm, collectSnapshot } from "./actions.js";
+import { BROWSER_META_SHARED_KEY } from "./browser_pane.js";
 import { ownIcon } from "./icons.js";
 
 function programIcon(program, size, color) {
@@ -69,20 +72,34 @@ export function renderPaneHeader(baseTheme) {
   const p = all.find((item) => item.pane === pane);
   if (!p) return div();
 
+  const isBrowserPane = p.mod === BROWSER_MOD_NAME && !p.terminal;
+  const sharedMeta = isBrowserPane ? shared(BROWSER_META_SHARED_KEY)?.[pane] : null;
+  const browserMeta = isBrowserPane ? (sharedMeta ?? getBrowserPaneMeta(pane)) : null;
   const background = p.program_background;
   const t = background ? programInk(baseTheme, background) : baseTheme;
   const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-  const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
-  const pic = programIcon(p.program, 14, p.focused ? t.foreground : t.dim);
+  const name = isBrowserPane
+    ? (p.name || browserMeta?.title || "Browser")
+    : (p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal");
+  const pic = isBrowserPane
+    ? ownIcon("globe", 14).flex_none().text_color(p.focused ? t.foreground : t.dim)
+    : programIcon(p.program, 14, p.focused ? t.foreground : t.dim);
   const folder = shortCwd(p.cwd, home() ?? "");
-  const location = p.branch ? (folder ? `${folder} · ${p.branch}` : p.branch) : folder;
+  const location = isBrowserPane
+    ? [browserMeta?.host, browserMeta?.machine].filter(Boolean).join(" · ")
+    : (p.branch ? (folder ? `${folder} · ${p.branch}` : p.branch) : folder);
 
   return h_flex()
     .id(`pane-head-${pane}`)
     .size_full()
-    .px(14)
+    .pl(14)
+    .pr(5)
     .gap(8)
     .items_center()
+    .on_size_change(({ width }) => {
+      const zoom = settings()?.zoom || 1;
+      recordPaneWidth(pane, width / zoom);
+    })
     .when(!background, (el) => el.bg(t.background))
     .text_size(12.5)
     .on_click(() => run("pane.focus", { pane }))
@@ -117,7 +134,7 @@ export function renderPaneHeader(baseTheme) {
     .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(location))
     .child(
       h_flex()
-        .gap(2)
+        .gap(6)
         .flex_none()
         .items_center()
         .child(actionButton(t, `ph-r-${pane}`, "split-right", 14.5, "Split right", "pane.split", { direction: "right", pane }))

@@ -14,6 +14,7 @@ import {
   closeFallbackTabIds,
   nextTabAfterClose,
   activeTabRevealKeys,
+  resolveTabTrailingSlot,
 } from "../../herdr/mods/session-sidebar/lib/view_model.js";
 
 function makeFixtureSnapshot(stateOverrides = {}) {
@@ -422,4 +423,26 @@ test("activeTabRevealKeys identifies collapsed ancestor keys across Host, Space,
   assert.deepEqual(activeTabRevealKeys(actVm, "t-cicd"), ["status:working"]);
   assert.deepEqual(activeTabRevealKeys(actVm, "t-eval"), ["status:done"]);
   assert.deepEqual(activeTabRevealKeys(actVm, "missing-tab"), []);
+});
+
+test("resolveTabTrailingSlot shares one fixed slot between status indicator and close button", () => {
+  // Active tab with a status shows the status indicator (not both status and close), and swaps to close on hover
+  assert.equal(resolveTabTrailingSlot({ active: true, hovered: false, status: "working" }), "spinner");
+  assert.equal(resolveTabTrailingSlot({ active: true, hovered: true, status: "working" }), "close");
+  for (const status of ["blocked", "failed", "done"]) {
+    assert.equal(resolveTabTrailingSlot({ active: true, hovered: false, status }), "dot");
+    assert.equal(resolveTabTrailingSlot({ active: true, hovered: true, status }), "close");
+    assert.equal(resolveTabTrailingSlot({ active: false, hovered: false, status }), "dot");
+    assert.equal(resolveTabTrailingSlot({ active: false, hovered: true, status }), "close");
+  }
+
+  // Idle tabs: active shows close, inactive reserves a fixed spacer until hovered (preventing width shift)
+  assert.equal(resolveTabTrailingSlot({ active: true, hovered: false, status: "idle" }), "close");
+  assert.equal(resolveTabTrailingSlot({ active: true, hovered: false, status: null }), "close");
+  assert.equal(resolveTabTrailingSlot({ active: false, hovered: false, status: "idle" }), "spacer");
+  assert.equal(resolveTabTrailingSlot({ active: false, hovered: false, status: null }), "spacer");
+  assert.equal(resolveTabTrailingSlot({ active: false, hovered: true, status: null }), "close");
+
+  // Squeezed ultra-narrow tabs omit the trailing slot entirely
+  assert.equal(resolveTabTrailingSlot({ active: true, hovered: true, status: "working", squeeze: true }), "none");
 });

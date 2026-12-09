@@ -16,7 +16,15 @@ import {
   spaces,
   window,
 } from "herdr";
+import {
+  estimateMainWidth,
+  getMainHeight,
+  getPaneWidth,
+  prunePaneWidths,
+  resolveBrowserSplitPlan,
+} from "../lib/browser_split.js";
 import { cleanAgentTitle } from "../lib/model.js";
+import { resolveTabTrailingSlot } from "../lib/view_model.js";
 import { closeTabWithConfirm, collectSnapshot, openTabMenu, requestRevealActiveTab } from "./actions.js";
 import { glassPalette, ownIcon, statusColor } from "./icons.js";
 import {
@@ -211,14 +219,13 @@ export class SheetTabs {
     const restore = sidebar?.hidden ? 28 : 0;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
     const left = Math.max(compact ? 4 : 2, lightsPadding);
-    const right = compact ? 4 : 12;
+    const right = compact ? 4 : 21;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
-    const panelWidths = (enabled.includes("files") ? 68 : 0) + (enabled.includes("changes") ? 90 : 0);
-    const iconWidths = enabled.filter((p) => p === "files" || p === "changes").length * 32;
-    const panelLabels = tabRoom >= 110 + panelWidths;
-    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
-    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
+    const actionCount = 1 + enabled.filter((p) => p === "files" || p === "changes").length;
+    const actionClusterWidth = actionCount * 28 + Math.max(0, actionCount - 1) * 5;
+    const showActionCluster = tabRoom >= 110 + actionClusterWidth;
+    const tabWidth = tabRoom - (showActionCluster ? actionClusterWidth : 0);
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, c) => c.stop_propagation();
@@ -253,17 +260,63 @@ export class SheetTabs {
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = narrowTab;
-      const showClose = !squeeze && (c.active || this.hoveredTabId === c.id);
-      const tabStatusDot = (c.status === "blocked" || c.status === "failed" || c.status === "done")
-        ? div().size(6).rounded_full().flex_none().bg(statusColor(t, c.status))
-        : null;
+      const isHovered = this.hoveredTabId === c.id;
+      const trailingKind = resolveTabTrailingSlot({
+        active: Boolean(c.active),
+        hovered: isHovered,
+        status: c.status,
+        squeeze,
+      });
+      const closeHoverBg = programSheet
+        ? mixHex(sheetColor, sheetInk, 0.14)
+        : (c.active ? g.hover : g.selected);
+
+      const trailingSlot = trailingKind === "close"
+        ? h_flex()
+            .id(`close-${c.id}`)
+            .size(16)
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(4)
+            .text_color(c.active ? (closeInk ?? t.dim) : t.dim)
+            .hover((s) => s.bg(closeHoverBg).text_color(ink))
+            .accessibility_label("Close tab")
+            .tooltip("Close tab")
+            .on_mouse_down("left", stop)
+            .on_click((_e, c2) => {
+              c2.stop_propagation();
+              if (this.hoveredTabId === c.id) this.hoveredTabId = null;
+              const tabObj = collectSnapshot().tabsById.get(c.id);
+              if (tabObj) closeTabWithConfirm(tabObj);
+              else run("tab.close", { id: c.id });
+            })
+            .child(ownIcon("xmark", 11))
+        : trailingKind === "spinner"
+          ? h_flex()
+              .size(16)
+              .flex_none()
+              .items_center()
+              .justify_center()
+              .child(ownIcon("spinner", 12).text_color(statusColor(t, "working")).spin(900))
+          : trailingKind === "dot"
+            ? h_flex()
+                .size(16)
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .child(div().size(6).rounded_full().flex_none().bg(statusColor(t, c.status)))
+            : trailingKind === "spacer"
+              ? div().size(16).flex_none()
+              : null;
 
       const tab = h_flex()
         .id(`tab-${c.id}`)
         .h(TAB_HEIGHT)
-        .px(squeeze ? 4 : 13)
+        .pl(squeeze ? 4 : 11)
+        .pr(squeeze ? 4 : 7)
         .pb(7)
-        .gap(squeeze ? 4 : 7)
+        .gap(4)
         .rounded_t(9)
         .items_center()
         .flex_none()
@@ -308,39 +361,14 @@ export class SheetTabs {
           el.child(
             div()
               .flex_none()
+              .when(!squeeze, (ic) => ic.mr(2))
               .opacity(c.active ? 1 : 0.6)
               .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))
           )
         )
         .child(div().min_w(0).max_w(170).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), (el) => el.child(ownIcon("unzoom", 12).text_color(t.accent)))
-        .when(!squeeze && c.status === "working", (el) => el.child(ownIcon("spinner", 12).text_color(t.working).spin(900)))
-        .when(!squeeze && Boolean(tabStatusDot), (el) => el.child(tabStatusDot))
-        .when(!squeeze, (el) =>
-          el.child(
-            showClose
-              ? h_flex()
-                  .id(`close-${c.id}`)
-                  .size(16)
-                  .flex_none()
-                  .items_center()
-                  .justify_center()
-                  .rounded(4)
-                  .text_color(c.active ? (closeInk ?? t.dim) : t.dim)
-                  .hover((s) => s.text_color(ink))
-                  .accessibility_label("Close tab")
-                  .tooltip("Close tab")
-                  .on_mouse_down("left", stop)
-                  .on_click((_e, c2) => {
-                    c2.stop_propagation();
-                    const tabObj = collectSnapshot().tabsById.get(c.id);
-                    if (tabObj) closeTabWithConfirm(tabObj);
-                    else run("tab.close", { id: c.id });
-                  })
-                  .child(ownIcon("xmark", 11.5))
-              : div().size(16).flex_none()
-          )
-        );
+        .when(Boolean(trailingSlot), (el) => el.child(trailingSlot));
 
       return h_flex()
         .id(`tab-slot-${c.id}`)
@@ -358,30 +386,86 @@ export class SheetTabs {
     const body = findNode(root, "panel-body");
     this.syncPanel(space, panel, body, enabled, cx);
 
-    const panelButton = (id, label, iconName) => {
-      const on = panel && !panel.hidden && body?.active === id;
-      return h_flex()
-        .id(`panel-${id}`)
-        .h(28)
-        .px(panelLabels ? 10 : 8)
-        .gap(5.5)
+    const buildBrowserPlan = ({ live = false } = {}) => {
+      const livePanes = live ? panes() : allPanes;
+      if (live) prunePaneWidths(livePanes.map((p) => p.pane));
+      const curSpace = live ? spaces().find((p) => p.active) : space;
+      const curTabId = live ? curSpace?.tabs?.find((tb) => tb.active)?.id : selected;
+      const curOnSheet = curTabId ? livePanes.filter((p) => p.tab === curTabId) : [];
+      const target = curOnSheet.find((p) => p.focused) ?? curOnSheet[0] ?? null;
+      const curRoot = live ? layout() : root;
+      const curPanel = findNode(curRoot, "panel");
+      const curSheet = findNode(curRoot, "sheet");
+      const curLeftMargin = findNode(curRoot, "sheet-left-margin");
+      const curRightMargin = findNode(curRoot, "sheet-right-margin");
+      const curRowWidth = live
+        ? (Number.isFinite(this.rowWidth) ? this.rowWidth / (settings()?.zoom || 1) : Infinity)
+        : rowWidth;
+      const estimatedMainWidth = estimateMainWidth({
+        rowWidth: curRowWidth,
+        panelVisible: Boolean(curPanel && !curPanel.hidden),
+        panelWidth: curPanel?.size?.px ?? 368,
+        sheetGap: curSheet?.gap ?? 8,
+        leftMargin: curLeftMargin && !curLeftMargin.hidden ? (curLeftMargin.size?.px ?? 8) : 0,
+        rightMargin: curRightMargin && !curRightMargin.hidden ? (curRightMargin.size?.px ?? 8) : 0,
+      });
+      return resolveBrowserSplitPlan({
+        panes: curOnSheet,
+        spaceId: curSpace?.id ?? null,
+        machine: curSpace?.machine ?? null,
+        measuredPaneWidth: target ? getPaneWidth(target.pane) : null,
+        estimatedMainWidth,
+        paneHeight: getMainHeight(),
+      });
+    };
+
+    const browserPreview = buildBrowserPlan();
+    const browserTooltip = browserPreview.command === "pane.split"
+      ? (browserPreview.direction === "right" ? "Open browser (split right)" : "Open browser (split below)")
+      : "Open browser";
+
+    // Linear-style 28x28 circular icon action buttons tuned to Herdr's chrome surface.
+    const circleActionButton = (id, label, iconName, { active = false, tooltipText = label, onClick }) =>
+      h_flex()
+        .id(id)
+        .size(28)
         .flex_none()
         .items_center()
+        .justify_center()
         .rounded_full()
         .border_1()
-        .border_color(on ? g.pillActiveBorder : "#00000000")
+        .border_color(active ? g.circleBtnActiveBorder : g.circleBtnBorder)
+        .bg(active ? g.circleBtnActiveBg : g.circleBtnBg)
+        .shadow_xs()
+        .text_color(active ? t.foreground : g.circleBtnIcon)
+        .hover((s) =>
+          s
+            .bg(active ? g.circleBtnActiveHoverBg : g.circleBtnHoverBg)
+            .border_color(active ? g.circleBtnActiveBorder : g.circleBtnHoverBorder)
+            .text_color(t.foreground)
+        )
         .accessibility_label(label)
-        .when(!panelLabels, (el) => el.tooltip(label))
-        .text_size(12.5)
-        .font_medium()
-        .text_color(on ? t.foreground : g.chromeIcon)
-        .when(on, (el) => el.bg(g.pillActive).when(!g.dark, (s) => s.shadow_xs()))
-        .hover((s) => s.bg(on ? g.selected : g.hover).text_color(t.foreground))
+        .tooltip(tooltipText)
         .cursor_pointer()
         .on_mouse_down("left", stop)
-        .on_click((_e, c2) => this.choosePanel(space, on ? null : id, c2))
-        .child(ownIcon(iconName, 15))
-        .when(panelLabels, (el) => el.child(label));
+        .on_click(onClick)
+        .child(ownIcon(iconName, 14));
+
+    const browserButton = circleActionButton("panel-browser", "Browser", "globe", {
+      tooltipText: browserTooltip,
+      onClick: () => {
+        const plan = buildBrowserPlan({ live: true });
+        run(plan.command, plan.args);
+      },
+    });
+
+    const panelButton = (id, label, iconName) => {
+      const on = Boolean(panel && !panel.hidden && body?.active === id);
+      return circleActionButton(`panel-${id}`, label, iconName, {
+        active: on,
+        tooltipText: label,
+        onClick: (_e, c2) => this.choosePanel(space, on ? null : id, c2),
+      });
     };
 
     const windowIcon = (name) => ownIcon(`win-${name}`, windows && !compact ? 16 : 14);
@@ -469,11 +553,12 @@ export class SheetTabs {
       .child(
         h_flex()
           .h_full()
-          .gap(2)
+          .gap(5)
           .flex_none()
           .items_center()
-          .when(panelIcons && enabled.includes("files"), (el) => el.child(panelButton("files", "Files", "files")))
-          .when(panelIcons && enabled.includes("changes"), (el) => el.child(panelButton("changes", "Changes", "changes")))
+          .when(showActionCluster, (el) => el.child(browserButton))
+          .when(showActionCluster && enabled.includes("files"), (el) => el.child(panelButton("files", "Files", "files")))
+          .when(showActionCluster && enabled.includes("changes"), (el) => el.child(panelButton("changes", "Changes", "changes")))
           .when(w?.buttons, (el) =>
             el.child(
               h_flex()

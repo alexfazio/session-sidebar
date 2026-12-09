@@ -12,7 +12,7 @@
   "font_size": 12,
   "font_weight": 400,
   "terminal_line_height": 1.0,
-  "terminal_padding": [6, 18],
+  "terminal_padding": [16, 10],
   "terminal_opacity": 1,
   "options": {
     "pane_gaps": {
