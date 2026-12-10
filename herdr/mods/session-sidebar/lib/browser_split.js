@@ -5,6 +5,7 @@ export const MIN_STACKED_HEIGHT = 560;
 export const MIN_SHORT_WINDOW_SIDE_WIDTH = 880;
 export const TERMINAL_BROWSER_BIN = "terminal-browser";
 export const TERMINAL_BROWSER_HERDR_ENV = [
+  "PIXEL_SKIP_GRAPHICS_CHECK=1",
   "TERMINAL_BROWSER_FRAMES=inline",
   "TERMINAL_BROWSER_PRESENT=double-buffer",
 ];

@@ -98,9 +98,15 @@ To pull upstream `zenbu-labs/terminal-browser` updates safely without risking yo
 
 # Full sync: rebase, verify, install locally, push herdr-fix, and print submodule bump step
 ./scripts/sync_terminal_browser.sh
+
+# Sync and deploy to remote Herdr hosts (same-arch copies local tarball; cross-arch builds remotely)
+./scripts/sync_terminal_browser.sh --deploy mbp --deploy hetzner-devbox
+
+# Deploy the already-promoted herdr-fix build to remote hosts without re-rebasing
+./scripts/sync_terminal_browser.sh --deploy-only --deploy mbp --deploy hetzner-devbox
 ```
 
-The script fetches `upstream/main`, rebases `herdr-fix` on an isolated temporary branch (aborting cleanly on conflict), enforces the `≤ 25` upstream modified-line and zero-new-dependency ceilings, runs `cargo test -p pixel-kitty` and `@zenbu-labs/pixel` typechecks, builds an isolated release bundle, runs the live 5K Herdr verification ([`scripts/verify_terminal_browser_herdr.py`](../scripts/verify_terminal_browser_herdr.py)), and only promotes locally and updates `herdr-fix` when every check passes. Afterward, record the bumped submodule pointer in this repo (`git add forks/terminal-browser`).
+The script fetches `upstream/main`, rebases `herdr-fix` on an isolated temporary branch (aborting cleanly on conflict), enforces the `≤ 25` upstream modified-line and zero-new-dependency ceilings, runs `cargo test -p pixel-kitty` and `@zenbu-labs/pixel` typechecks, builds an isolated release bundle, runs the live 5K Herdr verification ([`scripts/verify_terminal_browser_herdr.py`](../scripts/verify_terminal_browser_herdr.py), which also supports `--machine <host>` to test remote Herdr panes directly), and only promotes locally, updates `herdr-fix`, and deploys to any `--deploy` hosts when every check passes. Afterward, record the bumped submodule pointer in this repo (`git add forks/terminal-browser`).
 
 ## Verify
 

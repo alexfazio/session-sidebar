@@ -36,14 +36,17 @@ def run(cmd: list[str], *, check: bool = True, env: dict[str, str] | None = None
     return subprocess.run(cmd, capture_output=True, text=True, check=check, env=env, timeout=timeout)
 
 
-def find_local_space() -> str:
+def find_space(machine: str | None = None) -> str:
     view_path = pathlib.Path.home() / ".config/herdr-app/view.json"
     if view_path.exists():
         view = json.loads(view_path.read_text())
         for sid in view.get("spaces", {}).keys():
-            if "/" not in sid:
+            if machine is None and "/" not in sid:
                 return sid
-    raise RuntimeError("No local Herdr space found in ~/.config/herdr-app/view.json")
+            if machine is not None and sid.startswith(f"{machine}/"):
+                return sid
+    target = f"remote Herdr space on {machine}" if machine else "local Herdr space"
+    raise RuntimeError(f"No {target} found in ~/.config/herdr-app/view.json")
 
 
 def count_chrome_apps() -> int:
@@ -270,7 +273,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="terminal-browser", help="Path to terminal-browser executable")
     parser.add_argument("--url", default="https://fly.io", help="URL to open")
-    parser.add_argument("--ssh", dest="ssh_host", default=None, help="Optional --ssh remote host")
+    parser.add_argument("--ssh", dest="ssh_host", default=None, help="Optional --ssh remote host (local browser)")
+    parser.add_argument("--machine", default=None, help="Run directly inside a remote Herdr machine space (e.g. hetzner-devbox, mbp)")
     parser.add_argument("--shots", type=int, default=30, help="Number of rapid hover screenshots")
     parser.add_argument("--keep-artifacts", default=None, help="Optional directory to save shots and logs")
     args = parser.parse_args()
@@ -278,24 +282,56 @@ def main() -> int:
     work_dir = pathlib.Path(args.keep_artifacts) if args.keep_artifacts else pathlib.Path(tempfile.mkdtemp(prefix="tb-herdr-verify-"))
     work_dir.mkdir(parents=True, exist_ok=True)
     kitty_log = work_dir / "pixel-kitty.log"
+    remote_kitty_log = f"/tmp/tb-herdr-kitty-{os.getpid()}.log" if args.machine else None
     stream_log = work_dir / "hc-stream.bin"
+
+    def run_tb(tb_args: list[str], *, check: bool = False, timeout: float = 20.0):
+        if args.machine:
+            return run(
+                [
+                    "hc", "run", "--on", args.machine, "--",
+                    "sh", "-lc", 'export PATH="$HOME/.local/bin:$PATH"; exec "$0" "$@"',
+                    args.bin, *tb_args,
+                ],
+                check=check,
+                timeout=timeout,
+            )
+        return run([args.bin, *tb_args], check=check, timeout=timeout)
+
+    def sync_kitty_log() -> pathlib.Path:
+        if remote_kitty_log and args.machine:
+            res = run(["hc", "run", "--on", args.machine, "--", "cat", remote_kitty_log], check=False, timeout=10.0)
+            if res.returncode == 0:
+                kitty_log.write_text(res.stdout)
+        return kitty_log
 
     status0 = json.loads(run(["herdr-app", "status"]).stdout)
     orig_space = status0["space"]
     orig_tab = status0["tab"]
     chrome_before = count_chrome_apps()
-    local_space = find_local_space()
+    target_space = find_space(args.machine)
 
     # Build launch argv for the Herdr terminal pane (relies on automatic Herdr DoubleBuffer detection!)
-    argv = [
-        "env",
-        f"PIXEL_KITTY_LOG={kitty_log}",
-        args.bin,
-        "open",
-    ]
-    if args.ssh_host:
-        argv += ["--ssh", args.ssh_host]
-    argv.append(args.url)
+    log_env_path = remote_kitty_log if remote_kitty_log else str(kitty_log)
+    if args.machine:
+        argv = [
+            "sh", "-lc",
+            'export PATH="$HOME/.local/bin:$PATH"; export PIXEL_SKIP_GRAPHICS_CHECK=1 PIXEL_KITTY_LOG="$1"; shift; exec "$0" "$@"',
+            args.bin,
+            log_env_path,
+            "open",
+            args.url,
+        ]
+    else:
+        argv = [
+            "env",
+            f"PIXEL_KITTY_LOG={log_env_path}",
+            args.bin,
+            "open",
+        ]
+        if args.ssh_host:
+            argv += ["--ssh", args.ssh_host]
+        argv.append(args.url)
 
     tab_id = None
     terminal_addr = None
@@ -306,10 +342,11 @@ def main() -> int:
     browser_key = None
 
     try:
+        label_suffix = f"-{args.machine}" if args.machine else (f"-{args.ssh_host}" if args.ssh_host else "")
         r = run([
             "herdr-app", "do", "tab.new",
-            "--space", local_space,
-            "--name", f"verify-tb{'-' + args.ssh_host if args.ssh_host else ''}",
+            "--space", target_space,
+            "--name", f"verify-tb{label_suffix}",
             "--argv", json.dumps(argv),
         ])
         info = json.loads(r.stdout)
@@ -349,9 +386,9 @@ def main() -> int:
             attach_thread.start()
 
         # Wait for terminal-browser ls --all --json to list our fly.io tab
-        deadline = time.time() + 25.0
+        deadline = time.time() + 30.0
         while time.time() < deadline:
-            ls_res = run([args.bin, "ls", "--all", "--json"], check=False)
+            ls_res = run_tb(["ls", "--all", "--json"], check=False)
             if ls_res.returncode == 0 and ls_res.stdout.strip():
                 try:
                     data = parse_json_output(ls_res.stdout)
@@ -373,7 +410,7 @@ def main() -> int:
         # Wait for document.readyState == complete and verify action -- eval & snapshot
         title = ""
         for _ in range(40):
-            ev = run([args.bin, "action", "--browser", str(browser_key), "--", "eval", "document.title"], check=False)
+            ev = run_tb(["action", "--browser", str(browser_key), "--", "eval", "document.title"], check=False)
             if ev.returncode == 0 and "Fly.io" in ev.stdout:
                 title = ev.stdout.strip()
                 break
@@ -381,16 +418,16 @@ def main() -> int:
         if not title:
             raise RuntimeError("`terminal-browser action -- eval document.title` did not return Fly.io title")
 
-        snap = run([args.bin, "action", "--browser", str(browser_key), "--", "snapshot"], check=False)
+        snap = run_tb(["action", "--browser", str(browser_key), "--", "snapshot"], check=False)
         if snap.returncode != 0 or not snap.stdout.strip():
             raise RuntimeError(f"`terminal-browser action -- snapshot` failed: {snap.stderr}")
 
         # Dismiss fly.io cookie banner if present so the full desktop page and nav bar are unobstructed
         cookie_btn = re.search(r'button\s+"(?:Reject|Accept)"[^\n]*\[ref=(e\d+)\]', snap.stdout)
         if cookie_btn:
-            run([args.bin, "action", "--browser", str(browser_key), "--", "click", "@" + cookie_btn.group(1)], check=False)
+            run_tb(["action", "--browser", str(browser_key), "--", "click", "@" + cookie_btn.group(1)], check=False)
             time.sleep(0.35)
-            snap = run([args.bin, "action", "--browser", str(browser_key), "--", "snapshot"], check=False)
+            snap = run_tb(["action", "--browser", str(browser_key), "--", "snapshot"], check=False)
 
         # Give initial 5K page render a moment to settle, capture baseline screenshot and find page bbox
         time.sleep(0.6)
@@ -413,7 +450,7 @@ def main() -> int:
         if not hover_targets:
             hover_targets = ["text=Products", "text=Docs", "text=Customers"]
 
-        log_before_hover = len(parse_kitty_log(kitty_log))
+        log_before_hover = len(parse_kitty_log(sync_kitty_log()))
 
         stop_hover = threading.Event()
         hover_errors: list[str] = []
@@ -422,8 +459,8 @@ def main() -> int:
             i = 0
             while not stop_hover.is_set():
                 target = hover_targets[i % len(hover_targets)]
-                res = run(
-                    [args.bin, "action", "--browser", str(browser_key), "--", "hover", target],
+                res = run_tb(
+                    ["action", "--browser", str(browser_key), "--", "hover", target],
                     check=False,
                     timeout=10.0,
                 )
@@ -450,12 +487,12 @@ def main() -> int:
 
         stop_hover.set()
         t.join(timeout=5.0)
-        run([args.bin, "action", "done"], check=False)
+        run_tb(["action", "done"], check=False)
 
         # Also test internal tab creation (new-tab) and verify ls reports >= 2 tabs
-        nt = run([args.bin, "new-tab", "--browser", str(browser_key), "https://example.com"], check=False)
+        nt = run_tb(["new-tab", "--browser", str(browser_key), "https://example.com"], check=False)
         time.sleep(0.6)
-        ls_after_tab = run([args.bin, "ls", "--all", "--json"], check=False)
+        ls_after_tab = run_tb(["ls", "--all", "--json"], check=False)
         tabs_after_new_tab = 0
         if ls_after_tab.returncode == 0:
             data2 = parse_json_output(ls_after_tab.stdout)
@@ -479,7 +516,7 @@ def main() -> int:
                 attach_master_fd = None
             attach_proc = None
 
-        all_entries = parse_kitty_log(kitty_log)
+        all_entries = parse_kitty_log(sync_kitty_log())
         db_entries = [e for e in all_entries if e["path"] == "DoubleBuffer"]
         hover_entries = [e for e in all_entries[log_before_hover:] if e["bytes"] > 0]
         all_sizes = sorted(e["bytes"] for e in all_entries if e["bytes"] > 0)
@@ -502,6 +539,7 @@ def main() -> int:
 
         report = {
             "bin": args.bin,
+            "machine": args.machine,
             "ssh_host": args.ssh_host,
             "browser_key": browser_key,
             "title": title,
@@ -580,8 +618,12 @@ def main() -> int:
                 pass
         if tab_id:
             run(["herdr-app", "do", "tab.close", "--id", tab_id], check=False)
+        if terminal_addr:
+            run(["hc", "rm", terminal_addr], check=False)
+        if remote_kitty_log and args.machine:
+            run(["hc", "run", "--on", args.machine, "--", "rm", "-f", remote_kitty_log], check=False)
         # Shut down isolated staged daemon if we tested a non-default binary path
-        if os.path.isabs(args.bin) and "dist-release" in args.bin:
+        if not args.machine and os.path.isabs(args.bin) and "dist-release" in args.bin:
             run([args.bin, "shutdown"], check=False)
         run(["herdr-app", "do", "space.select", "--id", orig_space], check=False)
         run(["herdr-app", "do", "tab.select", "--id", orig_tab], check=False)

@@ -78,6 +78,10 @@ test("estimateMainWidth subtracts visible right panel and horizontal margins", (
 });
 
 test("buildTerminalBrowserArgv enables Herdr double-buffer presenter and passes optional url and sshHost", () => {
+  assert.ok(
+    TERMINAL_BROWSER_HERDR_ENV.includes("PIXEL_SKIP_GRAPHICS_CHECK=1"),
+    "must skip startup graphics probe so remote herdr-core DA1 stub replies cannot abort launch"
+  );
   assert.deepEqual(buildTerminalBrowserArgv(), [
     "env",
     ...TERMINAL_BROWSER_HERDR_ENV,
