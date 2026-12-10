@@ -99,14 +99,17 @@ To pull upstream `zenbu-labs/terminal-browser` updates safely without risking yo
 # Full sync: rebase, verify, install locally, push herdr-fix, and print submodule bump step
 ./scripts/sync_terminal_browser.sh
 
-# Sync and deploy to remote Herdr hosts (same-arch copies local tarball; cross-arch builds remotely)
-./scripts/sync_terminal_browser.sh --deploy mbp --deploy hetzner-devbox
+# Sync and deploy across every connected `hc machine ls` host with zero-drift SHA verification
+./scripts/sync_terminal_browser.sh --deploy-all
 
-# Deploy the already-promoted herdr-fix build to remote hosts without re-rebasing
-./scripts/sync_terminal_browser.sh --deploy-only --deploy mbp --deploy hetzner-devbox
+# Deploy the already-promoted herdr-fix build to every connected host without re-rebasing
+./scripts/sync_terminal_browser.sh --deploy-only --deploy-all
+
+# Or target specific hosts explicitly
+./scripts/sync_terminal_browser.sh --deploy mbp --deploy hetzner-devbox
 ```
 
-The script fetches `upstream/main`, rebases `herdr-fix` on an isolated temporary branch (aborting cleanly on conflict), enforces the `≤ 25` upstream modified-line and zero-new-dependency ceilings, runs `cargo test -p pixel-kitty` and `@zenbu-labs/pixel` typechecks, builds an isolated release bundle, runs the live 5K Herdr verification ([`scripts/verify_terminal_browser_herdr.py`](../scripts/verify_terminal_browser_herdr.py), which also supports `--machine <host>` to test remote Herdr panes directly), and only promotes locally, updates `herdr-fix`, and deploys to any `--deploy` hosts when every check passes. Afterward, record the bumped submodule pointer in this repo (`git add forks/terminal-browser`).
+The script fetches `upstream/main`, rebases `herdr-fix` on an isolated temporary branch (aborting cleanly on conflict), enforces the `≤ 25` upstream modified-line and zero-new-dependency ceilings, runs `cargo test -p pixel-kitty`, `@zenbu-labs/pixel` terminal tests, and workspace typechecks, builds an isolated release bundle (preserving Zenbu's version-matched Apple-notarized Electron runtime on macOS so unattended remote Macs keep `EnableCookieEncryption=on` with zero Keychain prompts), runs the live 5K Herdr verification ([`scripts/verify_terminal_browser_herdr.py`](../scripts/verify_terminal_browser_herdr.py), which also supports `--machine <host>` to test remote Herdr panes directly), and only promotes locally, updates `herdr-fix`, and deploys to any `--deploy` / `--deploy-all` hosts when every check passes. For Linux hosts, `--deploy-all` fetches prebuilt `linux-x64` / `linux-arm64` bundles from GitHub Releases (`herdr-<sha>`, built by `.github/workflows/herdr-dist.yml`) or caches a single cross-arch build locally for fan-out, then verifies exact SHA parity across local and every deployed host. Afterward, record the bumped submodule pointer in this repo (`git add forks/terminal-browser`).
 
 ## Verify
 

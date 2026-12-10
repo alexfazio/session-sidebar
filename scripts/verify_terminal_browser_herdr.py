@@ -117,6 +117,34 @@ def max_black_band_px(img: Image.Image, bbox: tuple[int, int, int, int]) -> int:
     return max_run
 
 
+def max_vertical_gap_px(img: Image.Image, bbox: tuple[int, int, int, int]) -> int:
+    """Return widest consecutive dark vertical seam (in px) spanning the bright page bbox.
+
+    Catches multi-DPI tile gaps (e.g. unscaled 9x18 tiles rendered on a 14x28 5K display).
+    """
+    crop = img.convert("RGB").crop(bbox)
+    cw, ch = crop.size
+    px = crop.load()
+    max_run = 0
+    cur_run = 0
+    step_y = max(8, ch // 48)
+    for x in range(0, cw, 2):
+        total = 0
+        n = 0
+        for y in range(0, ch, step_y):
+            r, g, b = px[x, y]
+            total += (r + g + b) // 3
+            n += 1
+        avg_luma = total / max(1, n)
+        if avg_luma < 32:
+            cur_run += 2
+            if cur_run > max_run:
+                max_run = cur_run
+        else:
+            cur_run = 0
+    return max_run
+
+
 def viewport_dark_pct(img: Image.Image, bbox: tuple[int, int, int, int]) -> float:
     crop = img.convert("RGB").crop(bbox)
     cw, ch = crop.size
@@ -194,6 +222,8 @@ def check_kitty_stream_integrity(raw: bytes) -> dict:
     peak_live = 0
     unmatched_places = 0
     unmatched_deletes = 0
+    places_total = 0
+    places_with_cell_span = 0
 
     while True:
         idx = raw.find(b"\x1b_G", pos)
@@ -229,6 +259,10 @@ def check_kitty_stream_integrity(raw: bytes) -> dict:
                         live_ids.add(img_id)
                         peak_live = max(peak_live, len(live_ids))
             elif a == b"p":
+                if img_id >= 3_000_000 and img_id < 3_999_000:
+                    places_total += 1
+                    if b"c" in kv and b"r" in kv:
+                        places_with_cell_span += 1
                 if first_tx_id is not None and img_id >= first_tx_id and img_id not in seen_tx:
                     unmatched_places += 1
             elif a == b"d":
@@ -254,6 +288,8 @@ def check_kitty_stream_integrity(raw: bytes) -> dict:
         "ack_queries": ack_queries,
         "peak_live_images": peak_live,
         "final_live_images": len(live_ids),
+        "places_total": places_total,
+        "places_with_cell_span": places_with_cell_span,
         "unmatched_places": unmatched_places,
         "unmatched_deletes": unmatched_deletes,
     }
@@ -277,6 +313,8 @@ def main() -> int:
     parser.add_argument("--machine", default=None, help="Run directly inside a remote Herdr machine space (e.g. hetzner-devbox, mbp)")
     parser.add_argument("--shots", type=int, default=30, help="Number of rapid hover screenshots")
     parser.add_argument("--keep-artifacts", default=None, help="Optional directory to save shots and logs")
+    parser.add_argument("--restart-daemon", action="store_true", help="Shut down any idle target daemon before launch so PIXEL_KITTY_LOG records every frame")
+    parser.add_argument("--max-hover-p95", type=int, default=None, help="Optional hover_bytes_p95 ceiling in bytes")
     args = parser.parse_args()
 
     work_dir = pathlib.Path(args.keep_artifacts) if args.keep_artifacts else pathlib.Path(tempfile.mkdtemp(prefix="tb-herdr-verify-"))
@@ -311,12 +349,17 @@ def main() -> int:
     chrome_before = count_chrome_apps()
     target_space = find_space(args.machine)
 
-    # Build launch argv for the Herdr terminal pane (relies on automatic Herdr DoubleBuffer detection!)
+    if args.restart_daemon:
+        run_tb(["shutdown"], check=False, timeout=10.0)
+        time.sleep(0.4)
+
+    # Build bare launch argv for the Herdr terminal pane (no PIXEL_SKIP_GRAPHICS_CHECK,
+    # no TERMINAL_BROWSER_FRAMES, no TERMINAL_BROWSER_PRESENT — proves zero-workaround native Herdr detection!).
     log_env_path = remote_kitty_log if remote_kitty_log else str(kitty_log)
     if args.machine:
         argv = [
             "sh", "-lc",
-            'export PATH="$HOME/.local/bin:$PATH"; export PIXEL_SKIP_GRAPHICS_CHECK=1 PIXEL_KITTY_LOG="$1"; shift; exec "$0" "$@"',
+            'export PATH="$HOME/.local/bin:$PATH"; export PIXEL_KITTY_LOG="$1"; shift; exec "$0" "$@"',
             args.bin,
             log_env_path,
             "open",
@@ -352,12 +395,26 @@ def main() -> int:
         info = json.loads(r.stdout)
         tab_id = info["tab"]
         terminal_addr = info.get("terminal")
+        # Ensure the newly created tab (especially in a different space like mbp/hetzner-devbox)
+        # is actually focused before capturing screenshots so herdr-app shot sees it.
+        run(["herdr-app", "do", "space.select", "--id", target_space], check=False)
+        run(["herdr-app", "do", "tab.select", "--id", tab_id], check=False)
 
-        # Let Herdr Desktop attach its own viewport geometry first so hc attach never sets a bogus size.
-        time.sleep(0.45)
+        # Let Herdr Desktop attach its own viewport geometry first, then mirror its exact
+        # (rows, cols) on the passive `hc attach` PTY so recording never resizes the pane.
+        time.sleep(0.6)
         if terminal_addr:
+            term_rows, term_cols = 92, 304
+            gt = run(["hc", "get", terminal_addr], check=False, timeout=5.0)
+            if gt.returncode == 0 and gt.stdout.strip():
+                try:
+                    tinfo = parse_json_output(gt.stdout)
+                    if tinfo.get("rows") and tinfo.get("cols"):
+                        term_rows, term_cols = int(tinfo["rows"]), int(tinfo["cols"])
+                except Exception:
+                    pass
             master_fd, slave_fd = pty.openpty()
-            fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 100, 320, 0, 0))
+            fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", term_rows, term_cols, 0, 0))
             attach_master_fd = master_fd
             attach_proc = subprocess.Popen(
                 ["hc", "attach", terminal_addr],
@@ -386,6 +443,7 @@ def main() -> int:
             attach_thread.start()
 
         # Wait for terminal-browser ls --all --json to list our fly.io tab
+        browser_pane_tab = None
         deadline = time.time() + 30.0
         while time.time() < deadline:
             ls_res = run_tb(["ls", "--all", "--json"], check=False)
@@ -397,6 +455,8 @@ def main() -> int:
                         tabs = b.get("tabs", [])
                         if any("fly.io" in (t.get("url") or "") for t in tabs):
                             browser_key = b.get("key") or b.get("id")
+                            pane_info = b.get("pane") or {}
+                            browser_pane_tab = pane_info.get("tab")
                             break
                 except Exception:
                     pass
@@ -429,13 +489,31 @@ def main() -> int:
             time.sleep(0.35)
             snap = run_tb(["action", "--browser", str(browser_key), "--", "snapshot"], check=False)
 
-        # Give initial 5K page render a moment to settle, capture baseline screenshot and find page bbox
-        time.sleep(0.6)
+        # Wait for the initial 5K page paint (and any WAN ACK-gated batches) to settle cleanly
+        # before taking the baseline screenshot and starting the hover measurement window.
+        settle_deadline = time.time() + 8.0
+        last_log_len = len(parse_kitty_log(sync_kitty_log()))
+        quiet_since = time.time()
+        while time.time() < settle_deadline:
+            time.sleep(0.35)
+            cur_len = len(parse_kitty_log(sync_kitty_log()))
+            if cur_len != last_log_len:
+                last_log_len = cur_len
+                quiet_since = time.time()
+            elif time.time() - quiet_since >= 0.9:
+                break
         base_shot = work_dir / "shot_baseline.png"
+        # Re-select our verification tab right before screenshots in case focus drifted during startup.
+        st_pre = json.loads(run(["herdr-app", "status"]).stdout)
+        if st_pre.get("tab") != tab_id:
+            run(["herdr-app", "do", "space.select", "--id", target_space], check=False)
+            run(["herdr-app", "do", "tab.select", "--id", tab_id], check=False)
+            time.sleep(0.35)
         run(["herdr-app", "shot", str(base_shot)])
         base_img = Image.open(base_shot)
         bbox = detect_bright_page_bbox(base_img)
         base_black = max_black_band_px(base_img, bbox)
+        base_vgap = max_vertical_gap_px(base_img, bbox)
         base_grid = block_luma_grid(base_img, bbox)
         base_dark_pct = viewport_dark_pct(base_img, bbox)
 
@@ -474,6 +552,7 @@ def main() -> int:
         time.sleep(0.15)
 
         shot_bands = []
+        shot_vgaps = []
         shot_missing_blocks = []
         shot_dark_pcts = []
         for idx in range(args.shots):
@@ -481,6 +560,7 @@ def main() -> int:
             run(["herdr-app", "shot", str(sp)])
             im = Image.open(sp)
             shot_bands.append(max_black_band_px(im, bbox))
+            shot_vgaps.append(max_vertical_gap_px(im, bbox))
             shot_missing_blocks.append(missing_tile_blocks(block_luma_grid(im, bbox), base_grid))
             shot_dark_pcts.append(viewport_dark_pct(im, bbox))
             time.sleep(0.04)
@@ -488,10 +568,34 @@ def main() -> int:
         stop_hover.set()
         t.join(timeout=5.0)
         run_tb(["action", "done"], check=False)
+        log_after_hover = len(parse_kitty_log(sync_kitty_log()))
 
-        # Also test internal tab creation (new-tab) and verify ls reports >= 2 tabs
+        # Verify action -- scroll moves the page
+        scroll_res = run_tb(["action", "--browser", str(browser_key), "--", "scroll", "down", "400"], check=False)
+        time.sleep(0.25)
+        scroll_y_raw = run_tb(["action", "--browser", str(browser_key), "--", "eval", "window.scrollY"], check=False).stdout.strip()
+        try:
+            scroll_y_after = float(re.findall(r"-?\d+(?:\.\d+)?", scroll_y_raw)[-1]) if scroll_y_raw else 0.0
+        except Exception:
+            scroll_y_after = 0.0
+
+        # Also test internal tab creation (new-tab), fill, and verify ls reports >= 2 tabs
         nt = run_tb(["new-tab", "--browser", str(browser_key), "https://example.com"], check=False)
-        time.sleep(0.6)
+        time.sleep(0.8)
+        fill_value = ""
+        run_tb(
+            [
+                "action", "--browser", str(browser_key), "--", "eval",
+                '(() => { const el = document.createElement("input"); el.id = "tb-verify-fill"; document.body.prepend(el); return el.id; })()',
+            ],
+            check=False,
+        )
+        fill_res = run_tb(["action", "--browser", str(browser_key), "--", "fill", "#tb-verify-fill", "herdr-parity-ok"], check=False)
+        if fill_res.returncode == 0:
+            fill_value = run_tb(
+                ["action", "--browser", str(browser_key), "--", "eval", 'document.getElementById("tb-verify-fill")?.value || ""'],
+                check=False,
+            ).stdout.strip()
         ls_after_tab = run_tb(["ls", "--all", "--json"], check=False)
         tabs_after_new_tab = 0
         if ls_after_tab.returncode == 0:
@@ -518,7 +622,7 @@ def main() -> int:
 
         all_entries = parse_kitty_log(sync_kitty_log())
         db_entries = [e for e in all_entries if e["path"] == "DoubleBuffer"]
-        hover_entries = [e for e in all_entries[log_before_hover:] if e["bytes"] > 0]
+        hover_entries = [e for e in all_entries[log_before_hover:log_after_hover] if e["bytes"] > 0]
         all_sizes = sorted(e["bytes"] for e in all_entries if e["bytes"] > 0)
         hover_sizes = sorted(e["bytes"] for e in hover_entries)
 
@@ -529,30 +633,42 @@ def main() -> int:
             return vals[idx]
 
         stream_stats = check_kitty_stream_integrity(stream_log.read_bytes()) if stream_log.exists() else {}
+        max_vgap = max([base_vgap, *shot_vgaps]) if shot_vgaps else base_vgap
         black_frames = sum(
-            1 for b, mb in zip(shot_bands, shot_missing_blocks) if b >= 16 or mb > 0
+            1 for b, vg, mb in zip(shot_bands, shot_vgaps, shot_missing_blocks)
+            if b >= 16 or vg >= 16 or mb > 0
         )
         max_missing_blocks = max(shot_missing_blocks) if shot_missing_blocks else 0
         max_dark_pct_delta = round(max((d - base_dark_pct for d in shot_dark_pcts), default=0.0), 2)
         chrome_after = count_chrome_apps()
         status_now = json.loads(run(["herdr-app", "status"]).stdout)
+        expected_bare_tab = tab_id.split("/")[-1] if tab_id else None
 
         report = {
             "bin": args.bin,
             "machine": args.machine,
             "ssh_host": args.ssh_host,
             "browser_key": browser_key,
+            "pane_tab": browser_pane_tab,
+            "expected_tab": expected_bare_tab,
+            "pane_tab_matches": bool(browser_pane_tab and expected_bare_tab and browser_pane_tab == expected_bare_tab),
             "title": title,
             "snapshot_bytes": len(snap.stdout),
+            "scroll_rc": scroll_res.returncode,
+            "scroll_y_after": scroll_y_after,
+            "fill_rc": fill_res.returncode,
+            "fill_value": fill_value,
             "hover_targets": hover_targets,
             "new_tab_rc": nt.returncode,
             "tabs_after_new_tab": tabs_after_new_tab,
             "viewport_bbox": bbox,
             "baseline_max_black_band_px": base_black,
+            "baseline_max_vertical_gap_px": base_vgap,
             "baseline_dark_pct": round(base_dark_pct, 2),
             "shots": args.shots,
             "black_frames": black_frames,
             "max_hover_black_band_px": max(shot_bands) if shot_bands else 0,
+            "max_grid_gap_px": max_vgap,
             "max_missing_tile_blocks": max_missing_blocks,
             "max_dark_pct_delta": max_dark_pct_delta,
             "kitty_frames_total": len(all_entries),
@@ -573,15 +689,21 @@ def main() -> int:
         print(json.dumps(report, indent=2))
 
         failures = []
-        if len(db_entries) == 0:
-            failures.append("No DoubleBuffer frames recorded in PIXEL_KITTY_LOG")
+        if len(db_entries) == 0 and stream_stats.get("places_total", 0) == 0:
+            failures.append("No DoubleBuffer frames recorded in PIXEL_KITTY_LOG or stream")
         if black_frames > 0:
             failures.append(
-                f"Detected {black_frames}/{args.shots} black/missing-tile frames "
-                f"(max band {max(shot_bands)}px, max missing blocks {max_missing_blocks}, dark delta +{max_dark_pct_delta}%)"
+                f"Detected {black_frames}/{args.shots} black/missing-tile/gap frames "
+                f"(max band {max(shot_bands)}px, max vgap {max_vgap}px, max missing blocks {max_missing_blocks}, dark delta +{max_dark_pct_delta}%)"
             )
-        if base_black >= 16:
-            failures.append(f"Baseline frame had {base_black}px dark band")
+        if base_black >= 16 or base_vgap >= 16:
+            failures.append(f"Baseline frame had dark band/gap (horiz={base_black}px, vert={base_vgap}px)")
+        if scroll_res.returncode != 0 or scroll_y_after <= 0:
+            failures.append(f"scroll failed (rc={scroll_res.returncode}, scrollY={scroll_y_after})")
+        if fill_res.returncode != 0 or "herdr-parity-ok" not in fill_value:
+            failures.append(f"fill failed (rc={fill_res.returncode}, value={fill_value!r})")
+        if args.max_hover_p95 is not None and report["hover_bytes_p95"] > args.max_hover_p95:
+            failures.append(f"hover_bytes_p95 {report['hover_bytes_p95']} exceeded limit {args.max_hover_p95}")
         if stream_stats.get("non_inline_seqs", 0) > 0:
             failures.append(f"Non-inline Kitty sequences detected: {stream_stats}")
         if stream_stats.get("unmatched_places", 0) > 0 or stream_stats.get("unmatched_deletes", 0) > 0:
