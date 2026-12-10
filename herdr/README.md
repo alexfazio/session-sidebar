@@ -80,6 +80,28 @@ Every shortcut lives under `"layout:session-sidebar"` in `~/.config/herdr-app/ke
 
 Re-running `./scripts/install_herdr.sh` preserves any keys you customized in `"layout:session-sidebar"`.
 
+## Syncing the `terminal-browser` fork
+
+Herdr's Browser button launches our surgical fork of `zenbu-labs/terminal-browser` pinned as a git submodule at [`forks/terminal-browser`](../forks/terminal-browser) (`alexfazio/terminal-browser`, branch `herdr-fix`).
+
+On a fresh clone, initialize the submodule first:
+
+```sh
+git submodule update --init forks/terminal-browser
+```
+
+To pull upstream `zenbu-labs/terminal-browser` updates safely without risking your working install, run the atomic sync gate from the repository root:
+
+```sh
+# Test upstream rebase, tests, isolated build, and live Herdr check without installing
+./scripts/sync_terminal_browser.sh --dry-run
+
+# Full sync: rebase, verify, install locally, push herdr-fix, and print submodule bump step
+./scripts/sync_terminal_browser.sh
+```
+
+The script fetches `upstream/main`, rebases `herdr-fix` on an isolated temporary branch (aborting cleanly on conflict), enforces the `≤ 25` upstream modified-line and zero-new-dependency ceilings, runs `cargo test -p pixel-kitty` and `@zenbu-labs/pixel` typechecks, builds an isolated release bundle, runs the live 5K Herdr verification ([`scripts/verify_terminal_browser_herdr.py`](../scripts/verify_terminal_browser_herdr.py)), and only promotes locally and updates `herdr-fix` when every check passes. Afterward, record the bumped submodule pointer in this repo (`git add forks/terminal-browser`).
+
 ## Verify
 
 ```sh

@@ -99,13 +99,14 @@ With `"tabs": "Vertical"` enabled, run **`Session Sidebar: Setup widget`** (`ctr
 ## Repository structure
 
 - [`herdr/`](herdr/README.md) — Herdr Desktop GPUI mod (`herdr/mods/session-sidebar/`), layout (`herdr/layouts/`), paired Rex Light/Dark themes (`herdr/themes/`), and shortcuts (`herdr/keys.json`).
+- [`forks/terminal-browser`](forks/terminal-browser) — Git submodule pinning `alexfazio/terminal-browser` (`herdr-fix`), adding the compressed double-buffered Kitty presenter and `herdr-app` terminal adapter for Herdr Desktop (leaving Rex untouched).
 - [`rex/`](rex/README.md) — Native Rex Lua 5.1 module (`rex/session_sidebar/`) and example config (`rex/init.example.lua`).
 - [`tern/`](tern/README.md) — Installable window-half-only Tern Luau plugin (`plugin.toml`, `window.luau`, and pure `--!strict` core modules under `tern/lib/`).
 - [`mockup/`](mockup/README.md) — Interactive HTML reference mockups (`session-sidebar-mockup.html`, `rex-init-lua-mockup.html`, `herdr-mod-mockup.html`) and 16-flow Puppeteer regression suite.
 - [`docs/screenshots/`](docs/screenshots/) — Representative screenshots for Herdr Desktop, Rex, and Tern.
 - [`spec/`](spec/) — Build specification ([`SPEC.md`](spec/SPEC.md)) and upstream Tern SDK capability proposals ([`wave2-stencil-issues.md`](spec/wave2-stencil-issues.md)).
 - [`tests/`](tests/) — Automated unit, snapshot, and integration suites for Herdr (`tests/herdr/`), Rex (`tests/rex/`), and Tern (`tests/run.luau`, `tests/golden/`).
-- [`scripts/`](scripts/) — Path-scoped check runner (`check.sh`), per-app verification scripts (`check_herdr.sh`, `check_rex.sh`, `typecheck.sh`, `e2e_tern.sh`, `test_mockup.sh`), and Herdr installer (`install_herdr.sh`).
+- [`scripts/`](scripts/) — Path-scoped check runner (`check.sh`), per-app verification scripts (`check_herdr.sh`, `check_rex.sh`, `typecheck.sh`, `e2e_tern.sh`, `test_mockup.sh`), Herdr installer (`install_herdr.sh`), and atomic `terminal-browser` fork sync gate (`sync_terminal_browser.sh`, `verify_terminal_browser_herdr.py`).
 
 ---
 
