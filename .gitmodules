@@ -1,0 +1,4 @@
+[submodule "forks/terminal-browser"]
+	path = forks/terminal-browser
+	url = https://github.com/alexfazio/terminal-browser.git
+	branch = herdr-fix

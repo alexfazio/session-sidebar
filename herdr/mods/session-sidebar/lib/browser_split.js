@@ -1,10 +1,13 @@
-// Adaptive split direction and native GPUI browser-pane launch plan.
+// Adaptive split direction and terminal-browser launch plan for Herdr panes.
 
 export const MIN_SIDE_BY_SIDE_WIDTH = 1200;
 export const MIN_STACKED_HEIGHT = 560;
 export const MIN_SHORT_WINDOW_SIDE_WIDTH = 880;
-export const BROWSER_MOD_NAME = "session-sidebar";
-export const BROWSER_MOD_PART = "browser";
+export const TERMINAL_BROWSER_BIN = "terminal-browser";
+export const TERMINAL_BROWSER_HERDR_ENV = [
+  "TERMINAL_BROWSER_FRAMES=inline",
+  "TERMINAL_BROWSER_PRESENT=double-buffer",
+];
 
 // Shared in-memory live layout measurements across view copies (pane headers, sidebar body, tab bar).
 const paneWidths = new Map();
@@ -66,35 +69,40 @@ export function chooseBrowserSplitDirection({ paneWidth, paneHeight = null } = {
   return "down";
 }
 
-export function buildBrowserPaneProps({ machine = null, url = null } = {}) {
-  const props = { part: BROWSER_MOD_PART };
-  if (typeof machine === "string" && machine.trim()) props.machine = machine.trim();
-  if (typeof url === "string" && url.trim()) props.url = url.trim();
-  return props;
+export function buildTerminalBrowserArgv({ url = null, sshHost = null } = {}) {
+  const argv = ["env", ...TERMINAL_BROWSER_HERDR_ENV, TERMINAL_BROWSER_BIN];
+  const cleanHost = typeof sshHost === "string" && sshHost.trim() ? sshHost.trim() : null;
+  const cleanUrl = typeof url === "string" && url.trim() ? url.trim() : null;
+  if (cleanHost || cleanUrl) {
+    argv.push("open");
+    if (cleanHost) argv.push("--ssh", cleanHost);
+    if (cleanUrl) argv.push(cleanUrl);
+  }
+  return argv;
 }
 
 export function resolveBrowserSplitPlan({
   panes = [],
   spaceId = null,
-  machine = null,
   url = null,
+  sshHost = null,
   measuredPaneWidth = null,
   estimatedMainWidth = null,
   paneHeight = null,
 } = {}) {
-  const modProps = buildBrowserPaneProps({ machine, url });
+  const argv = buildTerminalBrowserArgv({ url, sshHost });
   const target = panes.find((p) => p.focused) ?? panes[0] ?? null;
   if (!target) {
     if (spaceId) {
       return {
         command: "tab.new",
-        args: { space: spaceId, mod: BROWSER_MOD_NAME, props: modProps },
+        args: { space: spaceId, argv },
         direction: "right",
       };
     }
     return {
       command: "tab.new",
-      args: { mod: BROWSER_MOD_NAME, props: modProps },
+      args: { argv },
       direction: "right",
     };
   }
@@ -104,7 +112,7 @@ export function resolveBrowserSplitPlan({
   const direction = chooseBrowserSplitDirection({ paneWidth, paneHeight });
   return {
     command: "pane.split",
-    args: { direction, pane: target.pane, mod: BROWSER_MOD_NAME, props: modProps },
+    args: { direction, pane: target.pane, argv },
     direction,
   };
 }

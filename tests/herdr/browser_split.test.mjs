@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  BROWSER_MOD_NAME,
-  BROWSER_MOD_PART,
   MIN_SHORT_WINDOW_SIDE_WIDTH,
   MIN_SIDE_BY_SIDE_WIDTH,
   MIN_STACKED_HEIGHT,
-  buildBrowserPaneProps,
+  TERMINAL_BROWSER_BIN,
+  TERMINAL_BROWSER_HERDR_ENV,
+  buildTerminalBrowserArgv,
   chooseBrowserSplitDirection,
   estimateMainWidth,
   resolveBrowserSplitPlan,
@@ -77,19 +77,31 @@ test("estimateMainWidth subtracts visible right panel and horizontal margins", (
   assert.equal(estimateMainWidth({ rowWidth: Infinity, panelVisible: false }), null);
 });
 
-test("buildBrowserPaneProps carries native mod part and optional machine/url without empty fields", () => {
-  assert.deepEqual(buildBrowserPaneProps(), { part: BROWSER_MOD_PART });
-  assert.deepEqual(buildBrowserPaneProps({ machine: "hetzner-devbox" }), {
-    part: BROWSER_MOD_PART,
-    machine: "hetzner-devbox",
-  });
-  assert.deepEqual(buildBrowserPaneProps({ machine: "  ", url: "https://fly.io" }), {
-    part: BROWSER_MOD_PART,
-    url: "https://fly.io",
-  });
+test("buildTerminalBrowserArgv enables Herdr double-buffer presenter and passes optional url and sshHost", () => {
+  assert.deepEqual(buildTerminalBrowserArgv(), [
+    "env",
+    ...TERMINAL_BROWSER_HERDR_ENV,
+    TERMINAL_BROWSER_BIN,
+  ]);
+  assert.deepEqual(buildTerminalBrowserArgv({ url: "https://fly.io" }), [
+    "env",
+    ...TERMINAL_BROWSER_HERDR_ENV,
+    TERMINAL_BROWSER_BIN,
+    "open",
+    "https://fly.io",
+  ]);
+  assert.deepEqual(buildTerminalBrowserArgv({ sshHost: "hetzner-devbox", url: "https://fly.io" }), [
+    "env",
+    ...TERMINAL_BROWSER_HERDR_ENV,
+    TERMINAL_BROWSER_BIN,
+    "open",
+    "--ssh",
+    "hetzner-devbox",
+    "https://fly.io",
+  ]);
 });
 
-test("resolveBrowserSplitPlan opens native GPUI browser mod pane with adaptive split direction and remote machine context", () => {
+test("resolveBrowserSplitPlan opens terminal-browser in a split pane with adaptive direction and tab fallback", () => {
   const panes = [
     { pane: "p1", tab: "t1", focused: false },
     { pane: "p2", tab: "t1", focused: true },
@@ -99,7 +111,6 @@ test("resolveBrowserSplitPlan opens native GPUI browser mod pane with adaptive s
   const splitExisting = resolveBrowserSplitPlan({
     panes,
     spaceId: "sp1",
-    machine: "hetzner-devbox",
     measuredPaneWidth: 1140,
     estimatedMainWidth: 2288,
     paneHeight: 1356,
@@ -107,14 +118,12 @@ test("resolveBrowserSplitPlan opens native GPUI browser mod pane with adaptive s
   assert.equal(splitExisting.command, "pane.split");
   assert.equal(splitExisting.args.direction, "down");
   assert.equal(splitExisting.args.pane, "p2");
-  assert.equal(splitExisting.args.mod, BROWSER_MOD_NAME);
-  assert.deepEqual(splitExisting.args.props, { part: BROWSER_MOD_PART, machine: "hetzner-devbox" });
+  assert.deepEqual(splitExisting.args.argv, buildTerminalBrowserArgv());
 
   // Falls back to estimatedMainWidth when pane width not yet measured
   const fallbackWidth = resolveBrowserSplitPlan({
     panes: [{ pane: "p1", tab: "t1", focused: false }],
     spaceId: "sp1",
-    machine: null,
     measuredPaneWidth: null,
     estimatedMainWidth: 2288,
     paneHeight: 1356,
@@ -122,13 +131,13 @@ test("resolveBrowserSplitPlan opens native GPUI browser mod pane with adaptive s
   assert.equal(fallbackWidth.command, "pane.split");
   assert.equal(fallbackWidth.args.direction, "right");
   assert.equal(fallbackWidth.args.pane, "p1");
-  assert.deepEqual(fallbackWidth.args.props, { part: BROWSER_MOD_PART });
+  assert.deepEqual(fallbackWidth.args.argv, buildTerminalBrowserArgv());
 
-  // Falls back to tab.new with mod pane when active space has no open pane
+  // Falls back to tab.new with terminal-browser argv when active space has no open pane
   const noPane = resolveBrowserSplitPlan({
     panes: [],
     spaceId: "sp1",
-    machine: "mbp",
+    sshHost: "hetzner-devbox",
     url: "https://fly.io",
     measuredPaneWidth: null,
     estimatedMainWidth: 2288,
@@ -136,18 +145,20 @@ test("resolveBrowserSplitPlan opens native GPUI browser mod pane with adaptive s
   });
   assert.equal(noPane.command, "tab.new");
   assert.equal(noPane.args.space, "sp1");
-  assert.equal(noPane.args.mod, BROWSER_MOD_NAME);
-  assert.deepEqual(noPane.args.props, { part: BROWSER_MOD_PART, machine: "mbp", url: "https://fly.io" });
+  assert.deepEqual(
+    noPane.args.argv,
+    buildTerminalBrowserArgv({ sshHost: "hetzner-devbox", url: "https://fly.io" })
+  );
 
   // Falls back to tab.new when no space exists
   const noSpace = resolveBrowserSplitPlan({
     panes: [],
     spaceId: null,
-    machine: null,
     measuredPaneWidth: null,
     estimatedMainWidth: null,
     paneHeight: null,
   });
   assert.equal(noSpace.command, "tab.new");
-  assert.equal(noSpace.args.mod, BROWSER_MOD_NAME);
+  assert.equal(noSpace.args.space, undefined);
+  assert.deepEqual(noSpace.args.argv, buildTerminalBrowserArgv());
 });

@@ -412,7 +412,6 @@ export class SheetTabs {
       return resolveBrowserSplitPlan({
         panes: curOnSheet,
         spaceId: curSpace?.id ?? null,
-        machine: curSpace?.machine ?? null,
         measuredPaneWidth: target ? getPaneWidth(target.pane) : null,
         estimatedMainWidth,
         paneHeight: getMainHeight(),
