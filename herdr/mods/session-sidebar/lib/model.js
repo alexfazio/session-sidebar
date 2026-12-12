@@ -314,6 +314,9 @@ export function buildSnapshot({
         const summary = resolvePaneSummary(p, term, rawStatus, homeDir);
         const title = p.name || (isTellingTitle(p.title, p.program, p.terminal) ? cleanAgentTitle(p.title) : null) || p.program?.name || "terminal";
         const since = agent?.since ?? (typeof term?.status_ms === "number" ? term.status_ms : null);
+        const createdAt = typeof term?.created_ms === "number" && Number.isFinite(term.created_ms) && term.created_ms > 0
+          ? term.created_ms
+          : null;
         return {
           id: p.pane,
           tabId: rawTab.id,
@@ -328,6 +331,7 @@ export function buildSnapshot({
           status: rawStatus,
           summary,
           since,
+          createdAt,
           seq: agent?.seq ?? 0,
           focused: Boolean(p.focused),
           zoomed: Boolean(p.zoomed),
@@ -348,11 +352,20 @@ export function buildSnapshot({
 
       // Timestamp: prefer most recent agent.since, else tab.changed_at / working_since
       let updatedAt = rawTab.changed_at ?? rawTab.working_since ?? null;
+      // Real creation time: earliest finite positive pane created_ms from herdr-core (never fabricated).
+      let createdAt = null;
       for (const p of normPanes) {
         if (typeof p.since === "number" && (updatedAt === null || p.since > updatedAt)) {
           updatedAt = p.since;
         }
+        if (typeof p.createdAt === "number" && (createdAt === null || p.createdAt < createdAt)) {
+          createdAt = p.createdAt;
+        }
       }
+      const rawViewed = state?.lastViewedByTab?.[rawTab.id];
+      const viewedAt = typeof rawViewed === "number" && Number.isFinite(rawViewed) && rawViewed > 0
+        ? rawViewed
+        : null;
 
       const seen = isTabMarkedSeen(state, rawTab.id, rawStatus, updatedAt);
       const displayStatus = seen ? "idle" : rawStatus;
@@ -387,8 +400,12 @@ export function buildSnapshot({
         rawStatus,
         status: displayStatus,
         summary,
+        createdAt,
+        createdAge: formatAge(createdAt, now),
         updatedAt,
         age: formatAge(updatedAt, now),
+        viewedAt,
+        viewedAge: formatAge(viewedAt, now),
         seq: maxSeq,
         panes: panesDisplayed,
         leadPane,
@@ -435,6 +452,14 @@ export function buildSnapshot({
         if (!ct?.id || tabsById.has(ct.id)) continue;
         const cachedTitle = ct.title ?? ct.name ?? "Tab";
         const cachedFolder = ct.folder ?? cs.folder ?? "";
+        const cachedCreatedAt = typeof ct.createdAt === "number" && Number.isFinite(ct.createdAt) && ct.createdAt > 0
+          ? ct.createdAt
+          : null;
+        const cachedUpdatedAt = ct.updatedAt ?? cached.savedAt ?? null;
+        const rawCachedViewed = state?.lastViewedByTab?.[ct.id];
+        const cachedViewedAt = typeof rawCachedViewed === "number" && Number.isFinite(rawCachedViewed) && rawCachedViewed > 0
+          ? rawCachedViewed
+          : null;
         const tabObj = {
           id: ct.id,
           spaceId: cs.id,
@@ -452,8 +477,12 @@ export function buildSnapshot({
           rawStatus: "idle",
           status: "idle",
           summary: `Cached while ${host.name} is ${host.state}`,
-          updatedAt: ct.updatedAt ?? cached.savedAt ?? null,
-          age: formatAge(ct.updatedAt ?? cached.savedAt ?? null, now),
+          createdAt: cachedCreatedAt,
+          createdAge: formatAge(cachedCreatedAt, now),
+          updatedAt: cachedUpdatedAt,
+          age: formatAge(cachedUpdatedAt, now),
+          viewedAt: cachedViewedAt,
+          viewedAge: formatAge(cachedViewedAt, now),
           seq: 0,
           panes: [{
             id: `${ct.id}:cached`,
@@ -551,6 +580,7 @@ export function updateHostCache(prevCache, snapshot, now = Date.now()) {
           name: t.name,
           title: t.title,
           folder: t.folder,
+          createdAt: t.createdAt ?? null,
           updatedAt: t.updatedAt,
           program: t.leadPane?.program ? {
             key: t.leadPane.program.key,

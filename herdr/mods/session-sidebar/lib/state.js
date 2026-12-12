@@ -21,17 +21,27 @@ export const GROUP_MODES = {
   host: "Host",
   space: "Space",
   status: "Status",
+  none: "None",
+};
+
+export const ACTIVITY_LAYOUTS = {
+  tab: "By Tab",
+  space: "By Space",
 };
 
 export const SORT_MODES = {
   manual: "Manual",
+  created: "Last created",
   updated: "Recent state age",
+  viewed: "Last viewed",
   name: "Name (A–Z)",
 };
 
 export const SORT_SHORT_LABELS = {
   manual: "Manual",
+  created: "Created",
   updated: "Recent age",
+  viewed: "Viewed",
   name: "Name",
 };
 
@@ -39,6 +49,7 @@ export const DEFAULT_STATE = Object.freeze({
   groupBy: "host",
   sortBy: "manual",
   activity: false,
+  activityLayout: "tab", // "tab" (flat Activity list) | "space" (Rex Cards grouped by Space)
   hostsFilter: null,   // null = all hosts; string[] = explicit allow-list of host keys
   statusFilter: null,  // null = all statuses; string[] = explicit allow-list
   showPinnedInActivity: true,
@@ -46,6 +57,7 @@ export const DEFAULT_STATE = Object.freeze({
   pinnedTabIds: [],    // ordered tab ids pinned by the user (includes non-agent tabs)
   unpinnedAgents: [],  // agent addresses explicitly unpinned while waiting on hc label echo
   seenByTab: {},       // { [tabId]: { status: "done" | "failed", at: number } }
+  lastViewedByTab: {}, // { [tabId]: number } epoch ms when tab was last focused
   collapsed: [],       // string[] keys: "sec:pinned", "host:<key>", "space:<id>", "status:<st>"
   discOpen: false,
   closedStack: [],     // LIFO list of { spaceId, name, folder, machine, argv? }
@@ -56,11 +68,29 @@ export const DEFAULT_STATE = Object.freeze({
 
 const VALID_TOPBAR_KEYS = new Set(["showFilterBtn", "showActivityBtn", "showInboxBtn"]);
 
-const VALID_BASE_GROUPS = new Set(["host", "space"]);
+const VALID_BASE_GROUPS = new Set(["host", "space", "none"]);
+const VALID_ACTIVITY_LAYOUTS = new Set(Object.keys(ACTIVITY_LAYOUTS));
 const VALID_SORTS = new Set(Object.keys(SORT_MODES));
 const VALID_STATUSES = new Set(STATUS_ORDER);
 const VALID_ACTIVITY_SECTIONS = new Set(DEFAULT_ACTIVITY_SECTIONS);
 const MAX_CLOSED_STACK = 20;
+const MAX_VIEWED_HISTORY = 200;
+
+function normalizeLastViewed(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const entries = [];
+  for (const [tabId, ts] of Object.entries(raw)) {
+    if (!tabId || typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) continue;
+    entries.push([tabId, ts]);
+  }
+  if (entries.length > MAX_VIEWED_HISTORY) {
+    entries.sort((a, b) => b[1] - a[1]);
+    entries.length = MAX_VIEWED_HISTORY;
+  }
+  const out = {};
+  for (const [tabId, ts] of entries) out[tabId] = ts;
+  return out;
+}
 
 function normalizeActivitySectionOrder(list) {
   const seen = new Set();
@@ -96,6 +126,9 @@ export function normalizeState(raw) {
   const groupBy = VALID_BASE_GROUPS.has(src.groupBy) ? src.groupBy : DEFAULT_STATE.groupBy;
   const sortBy = VALID_SORTS.has(src.sortBy) ? src.sortBy : DEFAULT_STATE.sortBy;
   const activity = Boolean(src.activity) || legacyStatusGroup;
+  const activityLayout = VALID_ACTIVITY_LAYOUTS.has(src.activityLayout)
+    ? src.activityLayout
+    : DEFAULT_STATE.activityLayout;
 
   const hostsFilter = Array.isArray(src.hostsFilter) ? uniqueStrings(src.hostsFilter) : null;
   const rawStatuses = Array.isArray(src.statusFilter)
@@ -123,6 +156,7 @@ export function normalizeState(raw) {
       }
     }
   }
+  const lastViewedByTab = normalizeLastViewed(src.lastViewedByTab);
 
   const closedStack = [];
   if (Array.isArray(src.closedStack)) {
@@ -146,6 +180,7 @@ export function normalizeState(raw) {
     groupBy,
     sortBy,
     activity,
+    activityLayout,
     hostsFilter: hostsFilter && hostsFilter.length > 0 ? hostsFilter : null,
     statusFilter,
     showPinnedInActivity,
@@ -153,6 +188,7 @@ export function normalizeState(raw) {
     pinnedTabIds,
     unpinnedAgents,
     seenByTab,
+    lastViewedByTab,
     collapsed,
     discOpen,
     closedStack,
@@ -227,12 +263,19 @@ export function reorderActivitySections(state, sourceId, targetId, after = false
 
 export function setGroupingMode(state, mode) {
   if (mode === "status") return { ...state, activity: true };
-  if (mode === "host" || mode === "space") return { ...state, groupBy: mode, activity: false };
+  if (mode === "host" || mode === "space" || mode === "none") return { ...state, groupBy: mode, activity: false };
   return state;
 }
 
 export function toggleActivityMode(state) {
   return { ...state, activity: !state.activity };
+}
+
+export function setActivityLayout(state, layout, { activate = false } = {}) {
+  if (!VALID_ACTIVITY_LAYOUTS.has(layout)) return state;
+  const nextActivity = activate ? true : state.activity;
+  if (state.activityLayout === layout && state.activity === nextActivity) return state;
+  return { ...state, activityLayout: layout, activity: nextActivity };
 }
 
 export function togglePinInState(state, tabId, effectivePinnedIds = null) {
@@ -280,19 +323,151 @@ export function isTabMarkedSeen(state, tabId, rawStatus, updatedAt) {
   return true;
 }
 
-export function toggleCollapseKey(state, key) {
+export function recordTabViewed(state, tabId, now = Date.now(), liveTabIds = null) {
+  if (!tabId || typeof tabId !== "string") return state;
+  if (typeof now !== "number" || !Number.isFinite(now) || now <= 0) return state;
+  const prev = state?.lastViewedByTab && typeof state.lastViewedByTab === "object" ? state.lastViewedByTab : {};
+  const keepSet = liveTabIds instanceof Set ? liveTabIds : null;
+  const rawNext = {};
+  for (const [id, ts] of Object.entries(prev)) {
+    if (keepSet && id !== tabId && !keepSet.has(id)) continue;
+    rawNext[id] = ts;
+  }
+  rawNext[tabId] = now;
+  const next = normalizeLastViewed(rawNext);
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length === nextKeys.length && nextKeys.every((k) => prev[k] === next[k])) {
+    return state;
+  }
+  return { ...state, lastViewedByTab: next };
+}
+
+export function forgetTabViewed(state, tabId) {
+  if (!tabId || !state?.lastViewedByTab || !(tabId in state.lastViewedByTab)) return state;
+  const next = { ...state.lastViewedByTab };
+  delete next[tabId];
+  return { ...state, lastViewedByTab: next };
+}
+
+export function setCollapseKey(state, key, collapsed) {
+  if (!key) return state;
   const set = new Set(state.collapsed);
-  if (set.has(key)) set.delete(key);
-  else set.add(key);
+  const had = set.has(key);
+  if (collapsed) {
+    if (had) return state;
+    set.add(key);
+  } else {
+    if (!had) return state;
+    set.delete(key);
+  }
   return { ...state, collapsed: [...set] };
 }
 
-export function expandCollapsedKeys(state, keysToExpand) {
-  if (!state?.collapsed?.length || !keysToExpand?.length) return state;
-  const drop = new Set(keysToExpand);
-  const next = state.collapsed.filter((k) => !drop.has(k));
-  if (next.length === state.collapsed.length) return state;
-  return { ...state, collapsed: next };
+export function toggleCollapseKey(state, key) {
+  return setCollapseKey(state, key, !state.collapsed.includes(key));
+}
+
+export function createRevealState() {
+  return {
+    initialized: false,
+    mode: null,
+    activeTabId: null,
+    revealSeq: 0,
+    ephemeralExpandedKeys: [],
+  };
+}
+
+export function clearEphemeralKeys(revealState, keys = null) {
+  const prev = revealState ?? createRevealState();
+  if (!prev.ephemeralExpandedKeys?.length) return prev;
+  if (keys == null) {
+    return { ...prev, ephemeralExpandedKeys: [] };
+  }
+  const drop = new Set(keys);
+  const nextKeys = prev.ephemeralExpandedKeys.filter((k) => !drop.has(k));
+  if (nextKeys.length === prev.ephemeralExpandedKeys.length) return prev;
+  return { ...prev, ephemeralExpandedKeys: nextKeys };
+}
+
+export function effectiveCollapsedKeys(persistedCollapsed, ephemeralExpandedKeys = []) {
+  if (!Array.isArray(persistedCollapsed) || persistedCollapsed.length === 0) return [];
+  if (!Array.isArray(ephemeralExpandedKeys) || ephemeralExpandedKeys.length === 0) return persistedCollapsed;
+  const peeked = new Set(ephemeralExpandedKeys);
+  const filtered = persistedCollapsed.filter((k) => !peeked.has(k));
+  return filtered.length === persistedCollapsed.length ? persistedCollapsed : filtered;
+}
+
+// Tracks active-tab reveal without ever mutating persisted `state.collapsed`.
+// Only explicit tab navigation temporarily peeks collapsed ancestor groups;
+// startup, reloads, view-mode switches, rail toggles, and leaving the tab keep
+// every user collapse intact.
+export function advanceRevealState(
+  prevState,
+  {
+    mode = null,
+    activeTabId = null,
+    revealSeq = 0,
+    searching = false,
+    ancestorKeys = [],
+    persistedCollapsed = [],
+  } = {}
+) {
+  const prev = prevState ?? createRevealState();
+  const persistedSet = new Set(Array.isArray(persistedCollapsed) ? persistedCollapsed : []);
+  const ancestorList = Array.isArray(ancestorKeys) ? uniqueStrings(ancestorKeys) : [];
+  const ancestorSet = new Set(ancestorList);
+
+  if (!prev.initialized || (prev.activeTabId === null && activeTabId !== null && revealSeq === prev.revealSeq)) {
+    return {
+      next: {
+        initialized: true,
+        mode,
+        activeTabId,
+        revealSeq,
+        ephemeralExpandedKeys: [],
+      },
+      shouldScroll: Boolean(activeTabId),
+    };
+  }
+
+  const navChanged = activeTabId !== prev.activeTabId || revealSeq !== prev.revealSeq;
+  const modeChanged = mode !== prev.mode;
+
+  if (navChanged) {
+    const canPeek = mode !== "rail" && !searching && Boolean(activeTabId);
+    const peeked = canPeek ? ancestorList.filter((k) => persistedSet.has(k)) : [];
+    return {
+      next: {
+        initialized: true,
+        mode,
+        activeTabId,
+        revealSeq,
+        ephemeralExpandedKeys: peeked,
+      },
+      shouldScroll: Boolean(activeTabId),
+    };
+  }
+
+  if (modeChanged) {
+    return {
+      next: {
+        initialized: true,
+        mode,
+        activeTabId,
+        revealSeq,
+        ephemeralExpandedKeys: [],
+      },
+      shouldScroll: Boolean(activeTabId),
+    };
+  }
+
+  const kept = prev.ephemeralExpandedKeys.filter((k) => persistedSet.has(k) && ancestorSet.has(k));
+  const unchanged = kept.length === prev.ephemeralExpandedKeys.length;
+  return {
+    next: unchanged ? prev : { ...prev, ephemeralExpandedKeys: kept },
+    shouldScroll: false,
+  };
 }
 
 export function toggleCollapseAllSpaces(state, spaceIds) {

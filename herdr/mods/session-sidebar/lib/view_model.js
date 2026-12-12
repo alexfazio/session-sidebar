@@ -40,18 +40,118 @@ export function resolveEffectivePinnedIds(snapshot, state) {
   return ordered;
 }
 
+function compareText(a, b) {
+  return String(a ?? "").localeCompare(String(b ?? ""), undefined, { sensitivity: "base", numeric: true });
+}
+
+function numOrNegInf(val) {
+  return typeof val === "number" && Number.isFinite(val) ? val : -Infinity;
+}
+
+function compareTabTieBreak(a, b) {
+  return compareText(a.title, b.title)
+    || compareText(a.spaceName, b.spaceName)
+    || compareText(a.hostName, b.hostName)
+    || compareText(a.id, b.id);
+}
+
+export function tabAgeForSort(tab, sortBy = "updated") {
+  if (!tab) return "";
+  if (sortBy === "created") return tab.createdAge ?? "";
+  if (sortBy === "viewed") return tab.viewedAge ?? "";
+  return tab.age ?? "";
+}
+
 function sortTabList(tabs, sortBy) {
   if (sortBy === "manual") return tabs;
   if (sortBy === "name") {
-    return [...tabs].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+    return [...tabs].sort(compareTabTieBreak);
+  }
+  if (sortBy === "created") {
+    // Last created: newest real createdAt first; tabs missing created_ms sort deterministically last.
+    return [...tabs].sort((a, b) => {
+      const ac = numOrNegInf(a.createdAt);
+      const bc = numOrNegInf(b.createdAt);
+      if (ac !== bc) return bc - ac;
+      const au = numOrNegInf(a.updatedAt);
+      const bu = numOrNegInf(b.updatedAt);
+      if (au !== bu) return bu - au;
+      if (a.seq !== b.seq) return b.seq - a.seq;
+      return compareTabTieBreak(a, b);
+    });
+  }
+  if (sortBy === "viewed") {
+    // Last viewed: most recently focused first; never-viewed tabs sort deterministically last.
+    return [...tabs].sort((a, b) => {
+      const av = numOrNegInf(a.viewedAt);
+      const bv = numOrNegInf(b.viewedAt);
+      if (av !== bv) return bv - av;
+      const au = numOrNegInf(a.updatedAt);
+      const bu = numOrNegInf(b.updatedAt);
+      if (au !== bu) return bu - au;
+      const ac = numOrNegInf(a.createdAt);
+      const bc = numOrNegInf(b.createdAt);
+      if (ac !== bc) return bc - ac;
+      if (a.seq !== b.seq) return b.seq - a.seq;
+      return compareTabTieBreak(a, b);
+    });
   }
   // Recent state age: newest first, unknown timestamps last
   return [...tabs].sort((a, b) => {
-    const au = typeof a.updatedAt === "number" ? a.updatedAt : -Infinity;
-    const bu = typeof b.updatedAt === "number" ? b.updatedAt : -Infinity;
+    const au = numOrNegInf(a.updatedAt);
+    const bu = numOrNegInf(b.updatedAt);
     if (au !== bu) return bu - au;
     if (a.seq !== b.seq) return b.seq - a.seq;
-    return a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
+    const ac = numOrNegInf(a.createdAt);
+    const bc = numOrNegInf(b.createdAt);
+    if (ac !== bc) return bc - ac;
+    return compareTabTieBreak(a, b);
+  });
+}
+
+function sortSpaceCardTabs(tabs, sortKind) {
+  return [...tabs].sort((a, b) => {
+    const rankDiff = (STATUS_META[b.status]?.rank ?? 0) - (STATUS_META[a.status]?.rank ?? 0);
+    if (rankDiff !== 0) return rankDiff;
+    if (sortKind === "name") {
+      return compareTabTieBreak(a, b);
+    }
+    if (sortKind === "created") {
+      const ac = numOrNegInf(a.createdAt);
+      const bc = numOrNegInf(b.createdAt);
+      if (ac !== bc) return bc - ac;
+    } else if (sortKind === "viewed") {
+      const av = numOrNegInf(a.viewedAt);
+      const bv = numOrNegInf(b.viewedAt);
+      if (av !== bv) return bv - av;
+    }
+    const au = numOrNegInf(a.updatedAt);
+    const bu = numOrNegInf(b.updatedAt);
+    if (au !== bu) return bu - au;
+    if (a.seq !== b.seq) return b.seq - a.seq;
+    return compareTabTieBreak(a, b);
+  });
+}
+
+function sortSpaceGroups(groups, sortKind) {
+  if (sortKind === "name") {
+    return [...groups].sort((a, b) => compareText(a.space?.name, b.space?.name) || compareText(a.spaceId, b.spaceId));
+  }
+  return [...groups].sort((a, b) => {
+    if (sortKind === "created") {
+      const ac = numOrNegInf(a.maxCreatedAt);
+      const bc = numOrNegInf(b.maxCreatedAt);
+      if (ac !== bc) return bc - ac;
+    } else if (sortKind === "viewed") {
+      const av = numOrNegInf(a.maxViewedAt);
+      const bv = numOrNegInf(b.maxViewedAt);
+      if (av !== bv) return bv - av;
+    }
+    const au = numOrNegInf(a.leadTab?.updatedAt);
+    const bu = numOrNegInf(b.leadTab?.updatedAt);
+    if (au !== bu) return bu - au;
+    if (a.maxSeq !== b.maxSeq) return b.maxSeq - a.maxSeq;
+    return compareText(a.space?.name, b.space?.name) || compareText(a.spaceId, b.spaceId);
   });
 }
 
@@ -84,6 +184,8 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
 
   const mode = state.activity ? "activity" : state.groupBy;
   const isActivityMode = mode === "activity" || mode === "status";
+  const activityLayout = state.activityLayout === "space" ? "space" : "tab";
+  const isActivitySpaceMode = isActivityMode && activityLayout === "space";
   const showPinnedSection = state.showPinnedInActivity !== false;
   const sectionOrder = Array.isArray(state.activitySectionOrder) && state.activitySectionOrder.length
     ? state.activitySectionOrder
@@ -96,7 +198,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   const filtering = searching || nonDefaultFilters;
   const hasCustomActivityOrder = sectionOrder.some((id, idx) => id !== DEFAULT_ACTIVITY_SECTIONS[idx]);
   const nonDefaultView = nonDefaultFilters || state.groupBy !== "host" || state.sortBy !== "manual"
-    || !state.showPinnedInActivity || hasCustomActivityOrder;
+    || !state.showPinnedInActivity || hasCustomActivityOrder || activityLayout !== "tab";
 
   // Effective pinned order across all hosts/spaces
   const effectivePinnedIds = resolveEffectivePinnedIds(snapshot, state);
@@ -131,6 +233,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     if (showPinnedSection && allPinnedSet.has(tab.id)) continue;
     const isActive = tab.id === activeTab?.id;
     if (!isActive) {
+      if (tab.offline && !searching) continue;
       if (tab.settled && tab.status !== "blocked" && tab.status !== "failed" && !searching) continue;
       if (!tabMatches(tab, hostSet, statusSet, query)) continue;
     }
@@ -152,9 +255,62 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   const statusSections = [];
   const spaceSections = [];
   const hostSections = [];
+  let flatTabs = [];
+  const effectiveSortBy = isActivityMode && state.sortBy === "manual" ? "updated" : state.sortBy;
 
   if (isActivityMode) {
-    const sortKind = mode === "activity" && state.sortBy === "manual" ? "updated" : state.sortBy;
+    const sortKind = effectiveSortBy;
+    const spaceGroupsByStatus = isActivitySpaceMode ? new Map(STATUS_ORDER.map((st) => [st, []])) : null;
+    if (isActivitySpaceMode) {
+      const groupedTabs = new Map();
+      for (const tab of unpinnedMatching) {
+        if (!groupedTabs.has(tab.spaceId)) groupedTabs.set(tab.spaceId, []);
+        groupedTabs.get(tab.spaceId).push(tab);
+      }
+      for (const [spaceId, rawTabs] of groupedTabs) {
+        const orderedTabs = sortSpaceCardTabs(rawTabs, sortKind);
+        const leadTab = orderedTabs[0];
+        if (!leadTab) continue;
+        const topStatus = STATUS_META[leadTab.status] ? leadTab.status : "idle";
+        const sp = snapshot.spacesById.get(spaceId) ?? {
+          id: spaceId,
+          name: leadTab.spaceName,
+          hostKey: leadTab.hostKey,
+          hostName: leadTab.hostName,
+          machine: leadTab.machine,
+          color: null,
+          active: orderedTabs.some((t) => t.active),
+          offline: orderedTabs.every((t) => t.offline),
+        };
+        const host = snapshot.hostsByKey.get(sp.hostKey) ?? {
+          key: sp.hostKey,
+          name: sp.hostName ?? leadTab.hostName,
+          local: !sp.machine,
+          online: !sp.offline,
+        };
+        const maxSeq = orderedTabs.reduce((m, t) => Math.max(m, t.seq ?? 0), 0);
+        let maxCreatedAt = null;
+        let maxViewedAt = null;
+        for (const t of orderedTabs) {
+          if (typeof t.createdAt === "number" && (maxCreatedAt === null || t.createdAt > maxCreatedAt)) maxCreatedAt = t.createdAt;
+          if (typeof t.viewedAt === "number" && (maxViewedAt === null || t.viewedAt > maxViewedAt)) maxViewedAt = t.viewedAt;
+        }
+        spaceGroupsByStatus.get(topStatus)?.push({
+          key: `act-space:${spaceId}`,
+          spaceId,
+          space: sp,
+          host,
+          topStatus,
+          leadTab,
+          tabs: orderedTabs,
+          isCard: orderedTabs.length > 1,
+          maxSeq,
+          maxCreatedAt,
+          maxViewedAt,
+        });
+      }
+    }
+
     for (const secId of sectionOrder) {
       if (secId === "pinned") {
         if (!showPinnedSection || !pinnedTabs.length) continue;
@@ -163,25 +319,48 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
           kind: "pinned",
           key: "sec:pinned",
           label: "Pinned",
+          displayCount: pinnedTabs.length,
           tabs: pinnedTabs,
         });
         continue;
       }
       const meta = STATUS_META[secId];
       if (!meta) continue;
-      const items = sortTabList(unpinnedMatching.filter((t) => t.status === secId), sortKind);
-      if (!items.length) continue;
-      const sec = {
-        id: secId,
-        kind: "status",
-        key: `status:${secId}`,
-        status: secId,
-        label: meta.label,
-        tabs: items,
-      };
-      statusSections.push(sec);
-      activitySections.push(sec);
+      if (isActivitySpaceMode) {
+        const groups = sortSpaceGroups(spaceGroupsByStatus.get(secId) ?? [], sortKind);
+        if (!groups.length) continue;
+        const items = groups.flatMap((g) => g.tabs);
+        const sec = {
+          id: secId,
+          kind: "status",
+          key: `status:${secId}`,
+          status: secId,
+          label: meta.label,
+          displayCount: groups.length,
+          spaceGroups: groups,
+          tabs: items,
+        };
+        statusSections.push(sec);
+        activitySections.push(sec);
+      } else {
+        const items = sortTabList(unpinnedMatching.filter((t) => t.status === secId), sortKind);
+        if (!items.length) continue;
+        const sec = {
+          id: secId,
+          kind: "status",
+          key: `status:${secId}`,
+          status: secId,
+          label: meta.label,
+          displayCount: items.length,
+          tabs: items,
+        };
+        statusSections.push(sec);
+        activitySections.push(sec);
+      }
     }
+  } else if (mode === "none") {
+    // Group by None: one flat global timeline across all hosts & spaces.
+    flatTabs = sortTabList(unpinnedMatching, state.sortBy);
   } else if (mode === "space") {
     for (const sp of snapshot.spaces) {
       const host = snapshot.hostsByKey.get(sp.hostKey);
@@ -252,7 +431,9 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     activitySections.forEach((sec) => sec.tabs.forEach(collectAgents));
   } else {
     pinnedTabs.forEach(collectAgents);
-    if (mode === "space") {
+    if (mode === "none") {
+      flatTabs.forEach(collectAgents);
+    } else if (mode === "space") {
       spaceSections.forEach((sec) => sec.tabs.forEach(collectAgents));
     } else {
       hostSections.forEach((h) => h.spaces.forEach((sec) => sec.tabs.forEach(collectAgents)));
@@ -268,11 +449,25 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
   if (isActivityMode) {
     for (const sec of activitySections) {
       if (collapsedSet.has(sec.key)) continue;
-      for (const tab of sec.tabs) {
-        if (!tab.offline) {
-          const entry = { tab, sectionId: sec.id };
-          activityNavEntries.push(entry);
-          visibleNavEntries.push(entry);
+      if (isActivitySpaceMode && sec.spaceGroups) {
+        for (const group of sec.spaceGroups) {
+          const containsActive = group.tabs.some((t) => t.id === snapshot.activeTabId);
+          if (group.isCard && collapsedSet.has(group.key) && !containsActive) continue;
+          for (const tab of group.tabs) {
+            if (!tab.offline) {
+              const entry = { tab, sectionId: sec.id, groupId: group.isCard ? group.key : null };
+              activityNavEntries.push(entry);
+              visibleNavEntries.push(entry);
+            }
+          }
+        }
+      } else {
+        for (const tab of sec.tabs) {
+          if (!tab.offline) {
+            const entry = { tab, sectionId: sec.id, groupId: null };
+            activityNavEntries.push(entry);
+            visibleNavEntries.push(entry);
+          }
         }
       }
     }
@@ -290,7 +485,11 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
         if (!tab.offline) visibleNavEntries.push({ tab, sectionId: spKey });
       }
     };
-    if (mode === "space") {
+    if (mode === "none") {
+      for (const tab of flatTabs) {
+        if (!tab.offline) visibleNavEntries.push({ tab, sectionId: "flat" });
+      }
+    } else if (mode === "space") {
       for (const spSec of spaceSections) pushSpaceTabs(spSec);
     } else {
       for (const hSec of hostSections) {
@@ -304,12 +503,17 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
 
   const totalVisibleTabs = isActivityMode
     ? activitySections.reduce((n, s) => n + s.tabs.length, 0)
-    : pinnedTabs.length
-      + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
-      + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
+    : mode === "none"
+      ? pinnedTabs.length + flatTabs.length
+      : pinnedTabs.length
+        + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
+        + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
 
   return {
     mode,
+    effectiveSortBy,
+    activityLayout,
+    isActivitySpaceMode,
     detailed: Boolean(state.activity),
     query,
     searching,
@@ -317,6 +521,7 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     nonDefaultView,
     effectivePinnedIds,
     pinnedTabs,
+    flatTabs,
     activitySections,
     activityNavEntries,
     visibleNavEntries,
@@ -351,6 +556,15 @@ export function updateActivityNavAnchor(prevAnchor, entries, activeTabId) {
   };
 }
 
+export function stepVisibleTab(entries, activeTabId, dir = 1) {
+  if (!entries || !entries.length) return null;
+  const idx = entries.findIndex((e) => e.tab.id === activeTabId);
+  if (idx < 0) return dir >= 0 ? entries[0].tab : entries[entries.length - 1].tab;
+  if (entries.length <= 1) return null;
+  const nextIdx = (idx + (dir >= 0 ? 1 : -1) + entries.length) % entries.length;
+  return entries[nextIdx].tab;
+}
+
 export function stepActivityTab(entries, activeTabId, anchor, dir = 1) {
   if (!entries || !entries.length) return null;
   const byId = new Map(entries.map((e) => [e.tab.id, e]));
@@ -359,6 +573,10 @@ export function stepActivityTab(entries, activeTabId, anchor, dir = 1) {
 
   if (movedSections) {
     const candidates = dir >= 0 ? (anchor.afterIds ?? []) : (anchor.beforeIds ?? []);
+    // Prefer candidates that still remain in the triaged section (important in By Space when a whole Space moves sections)
+    for (const id of candidates) {
+      if (id !== activeTabId && byId.get(id)?.sectionId === anchor.sectionId) return byId.get(id).tab;
+    }
     for (const id of candidates) {
       if (id !== activeTabId && byId.has(id)) return byId.get(id).tab;
     }
@@ -407,6 +625,11 @@ export function closeFallbackTabIds(vm, tabId, anchor = null) {
     return out;
   }
 
+  const groupId = entries[idx].groupId ?? null;
+  if (groupId) {
+    for (let i = idx + 1; i < entries.length && entries[i].groupId === groupId; i++) push(entries[i].tab.id);
+    for (let i = idx - 1; i >= 0 && entries[i].groupId === groupId; i--) push(entries[i].tab.id);
+  }
   const secId = entries[idx].sectionId;
   for (let i = idx + 1; i < entries.length && entries[i].sectionId === secId; i++) push(entries[i].tab.id);
   for (let i = idx - 1; i >= 0 && entries[i].sectionId === secId; i--) push(entries[i].tab.id);
@@ -440,10 +663,18 @@ export function activeTabRevealKeys(vm, tabId) {
   if (!vm || !tabId) return [];
   if (vm.mode === "activity" || vm.mode === "status") {
     const sec = (vm.activitySections ?? []).find((s) => s.tabs.some((tb) => tb.id === tabId));
-    return sec ? [sec.key] : [];
+    if (!sec) return [];
+    if (vm.isActivitySpaceMode && Array.isArray(sec.spaceGroups)) {
+      const group = sec.spaceGroups.find((g) => g.tabs.some((tb) => tb.id === tabId));
+      if (group?.isCard) return [sec.key, group.key];
+    }
+    return [sec.key];
   }
   if ((vm.pinnedTabs ?? []).some((tb) => tb.id === tabId)) {
     return ["sec:pinned"];
+  }
+  if (vm.mode === "none") {
+    return [];
   }
   if (vm.mode === "space") {
     const spSec = (vm.spaceSections ?? []).find((s) => s.tabs.some((tb) => tb.id === tabId));
@@ -496,4 +727,19 @@ export function resolveTabTrailingSlot({ active = false, hovered = false, status
   if (status === "blocked" || status === "failed" || status === "done") return "dot";
   if (active) return "close";
   return "spacer";
+}
+
+// Rex-matched subtitle for rows stacked inside an Activity By Space container card.
+// Suppresses status text when an inset callout already displays "Waiting for input" or "Failed".
+export function formatSpaceCardSubline(tab, hasCallout = false) {
+  if (!tab) return "";
+  if (hasCallout) {
+    return tab.branch || tab.displayPath || "";
+  }
+  if (tab.status === "working") return "Working";
+  if (tab.status === "done") return "Done";
+  if (tab.status === "idle") return "Idle";
+  if (tab.status === "blocked") return "Waiting for input";
+  if (tab.status === "failed") return "Failed";
+  return tab.branch || tab.displayPath || "";
 }

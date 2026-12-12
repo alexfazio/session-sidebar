@@ -27,10 +27,12 @@ import {
   SHARED_STATE_KEY,
   SPACE_COLORS_KEY,
   STATUS_META,
+  forgetTabViewed,
   markTabSeenInState,
   normalizeState,
   popClosedTab,
   pushClosedTab,
+  recordTabViewed,
   togglePinInState,
 } from "../lib/state.js";
 import { buildViewModel, nextTabAfterClose } from "../lib/view_model.js";
@@ -54,6 +56,10 @@ const SHARED_REVEAL_SEQ_KEY = "session-sidebar.revealSeq";
 
 export function requestBodyRefresh() {
   if (!checking()) run("session-sidebar.refresh");
+}
+
+export function requestCollapseSync() {
+  if (!checking()) run("session-sidebar.clear_peek");
 }
 
 export function readRevealSeq() {
@@ -151,6 +157,7 @@ export function collectSnapshot({ gitByKey = {}, coreMachines = [], spaceColors 
 
 export function selectTab(tab) {
   if (!tab || tab.offline) return;
+  updateState((s) => recordTabViewed(s, tab.id, Date.now()));
   run("tab.select", { id: tab.id });
   requestRevealActiveTab();
 }
@@ -227,10 +234,13 @@ export function closeTabNow(tab, { nextTab = undefined, anchor = null } = {}) {
     }
   }
   recordClosedTab(tab);
-  updateState((s) => ({
-    ...s,
-    pinnedTabIds: s.pinnedTabIds.filter((id) => id !== tab.id),
-  }));
+  updateState((s) => {
+    const cleaned = forgetTabViewed(s, tab.id);
+    return {
+      ...cleaned,
+      pinnedTabIds: cleaned.pinnedTabIds.filter((id) => id !== tab.id),
+    };
+  });
   // Switch focus to the chosen neighbor BEFORE closing so Herdr never jumps to an unrelated space.
   if (targetNext && targetNext.id !== tab.id) {
     selectTab(targetNext);
@@ -332,7 +342,7 @@ export function openViewMenu(at = { x: 162, y: 46 }) {
     mod: "session-sidebar",
     kind: "popup",
     width: 432,
-    height: 256,
+    height: 262,
     at,
     props: { overlayView: "view", tab: "group" },
   });
@@ -343,7 +353,7 @@ export function openStatusFilterMenu(at = { x: 204, y: 46 }) {
     mod: "session-sidebar",
     kind: "popup",
     width: 220,
-    height: 240,
+    height: 326,
     at,
     props: { overlayView: "status" },
   });
@@ -374,9 +384,13 @@ export function openPicker() {
 
 export function openTabMenu(tab, groupKey = null, { fromTabBar = false } = {}) {
   const hasMarkSeen = tab.status === "done" || tab.status === "failed";
+  const inPinned = groupKey === "pinned";
+  const showMove = !fromTabBar && (inPinned || (typeof groupKey === "string" && groupKey.startsWith("space:") && readState().sortBy === "manual"));
   const height = fromTabBar
     ? (hasMarkSeen ? 176 : 150)
-    : (hasMarkSeen ? 212 : 186);
+    : showMove
+      ? (hasMarkSeen ? 212 : 186)
+      : (hasMarkSeen ? 150 : 124);
   openOverlay({
     mod: "session-sidebar",
     kind: "popup",

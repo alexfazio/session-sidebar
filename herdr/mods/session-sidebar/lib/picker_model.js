@@ -7,6 +7,7 @@ export function buildPickerRows(snapshot, rawTerminals = [], {
   query = "",
   showEarlier = false,
   connectedMachines = [],
+  flatTabs = null,
 } = {}) {
   const f = String(query ?? "").trim().toLowerCase();
   const liveTerms = (rawTerminals ?? []).filter((x) => x.state === "live");
@@ -30,6 +31,50 @@ export function buildPickerRows(snapshot, rawTerminals = [], {
     for (const addr of addrs) walk(addr);
     return n;
   };
+
+  const appendNewActions = (out) => {
+    out.push({ kind: "new" });
+    out.push({ kind: "space", machine: null });
+    for (const m of connectedMachines ?? []) {
+      if (m) out.push({ kind: "space", machine: m });
+    }
+    return out;
+  };
+
+  // In Group by: None, follow the exact visible flat sidebar order with zero space headers.
+  if (Array.isArray(flatTabs)) {
+    const out = [];
+    for (const tab of flatTabs) {
+      if (!tab || tab.offline) continue;
+      const space = snapshot.spacesById?.get(tab.spaceId) ?? {
+        id: tab.spaceId,
+        name: tab.spaceName,
+        hostName: tab.hostName,
+        machine: tab.machine,
+      };
+      const programs = [...new Set((tab.panes ?? []).map((p) => p.program?.name).filter(Boolean))];
+      if (f) {
+        const hay = [
+          tab.spaceName,
+          tab.hostName,
+          tab.title,
+          tab.name,
+          ...programs,
+        ].join(" ").toLowerCase();
+        if (!hay.includes(f)) continue;
+      }
+      const origin = tab.machine ? `${tab.spaceName} · ${tab.hostName}` : tab.spaceName;
+      const who = [origin, ...programs].filter(Boolean).join(" · ");
+      out.push({
+        kind: "tab",
+        space,
+        tab,
+        who,
+        team: teamOf(tab.agentAddresses ?? []),
+      });
+    }
+    return appendNewActions(out);
+  }
 
   const groups = [];
   for (const space of snapshot.spaces ?? []) {
@@ -82,12 +127,7 @@ export function buildPickerRows(snapshot, rawTerminals = [], {
     }
   }
 
-  out.push({ kind: "new" });
-  out.push({ kind: "space", machine: null });
-  for (const m of connectedMachines ?? []) {
-    if (m) out.push({ kind: "space", machine: m });
-  }
-  return out;
+  return appendNewActions(out);
 }
 
 export function initialPickerIndex(pickableRows, query = "") {

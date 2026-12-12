@@ -16,10 +16,12 @@ import {
   window,
 } from "herdr";
 import { buildPickerRows, initialPickerIndex } from "../lib/picker_model.js";
+import { buildViewModel } from "../lib/view_model.js";
 import {
   closeTabNow,
   collectSnapshot,
   fetchCoreMachines,
+  readState,
   selectTab,
 } from "./actions.js";
 import {
@@ -85,6 +87,13 @@ export class SidebarPicker {
 
   computeRows() {
     const snap = collectSnapshot({ coreMachines: this.coreMachines });
+    const state = readState();
+    const flatTabs = !state.activity && state.groupBy === "none"
+      ? (() => {
+          const vm = buildViewModel(snap, state, "");
+          return [...vm.pinnedTabs, ...vm.flatTabs];
+        })()
+      : null;
     const connectedMachines = this.coreMachines
       .filter((m) => m.state === "connected" && !m.temporary)
       .map((m) => m.name);
@@ -92,6 +101,7 @@ export class SidebarPicker {
       query: this.filter,
       showEarlier: this.showEarlier,
       connectedMachines,
+      flatTabs,
     });
   }
 

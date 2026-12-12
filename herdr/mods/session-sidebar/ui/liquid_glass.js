@@ -60,52 +60,62 @@ function paintOverlay(path, background, w, h) {
   return window.paint_path(path, background).absolute().top(0).left(0).w(w).h(h);
 }
 
-export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = false, hasCallout = false }) {
+export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = false, hasCallout = false, inSpaceCard = false }) {
   const shape = (el) => (
-    !isCard
-      ? el.rounded_full()
-      : hasCallout
-        ? el.rounded(14)
-        : el.rounded(16)
+    inSpaceCard
+      ? el.rounded(16)
+      : !isCard
+        ? el.rounded_full()
+        : hasCallout
+          ? el.rounded(14)
+          : el.rounded(16)
   );
 
   const canPaint = typeof window !== "undefined" && typeof window.paint_path === "function";
   const rim = canPaint ? cachedRimPaths(width, height, radius) : null;
 
   if (g.dark) {
+    const nwPeak = inSpaceCard ? g.spaceCardRimNwPeak : g.glassRimNwPeak;
+    const sePeak = inSpaceCard ? g.spaceCardRimSePeak : g.glassRimSePeak;
+    const rimTop = inSpaceCard ? g.spaceCardRimTop : g.glassRimTop;
+    const rimBottom = inSpaceCard ? g.spaceCardRimBottom : g.glassRimBottom;
+    const rimEdge = inSpaceCard ? g.spaceCardRimEdge : g.glassRimEdge;
+    const rimSide = inSpaceCard ? g.spaceCardRimSide : g.glassRimSide;
+    const fillBg = inSpaceCard ? g.spaceCardActiveBg : g.tabGlassBg;
+
     const layers = [
       // Subtle ambient lift shadow matching Rex's dark halo without a harsh black stripe.
-      shape(div().absolute().top(1).bottom(-1).left(0).right(0).bg("#00000070").shadow_md().opacity(0.45)),
-      shape(div().absolute().inset(0).bg(g.tabGlassBg)),
+      shape(div().absolute().top(1).bottom(-1).left(0).right(0).bg("#00000070").shadow_md().opacity(inSpaceCard ? 0.35 : 0.45)),
+      shape(div().absolute().inset(0).bg(fillBg)),
     ];
 
     if (rim) {
       const { w, h } = rim;
-      // Top-left specular arc (NW peak) -> cool subtle glass meniscus matching Rex's #282d30.
+      // Top-left specular arc (NW peak) -> cool subtle glass meniscus matching Rex's directional rim.
       layers.push(
         paintOverlay(
           rim.nw,
-          Background.linear_gradient(135, Background.stop(g.glassRimNwPeak, 0.0), Background.stop(g.glassRimEdge, 1.0)),
+          Background.linear_gradient(135, Background.stop(nwPeak, 0.0), Background.stop(rimEdge, 1.0)),
           w,
           h
         )
       );
-      // Bottom-right specular arc (SE peak) -> subtle warm-neutral glass catchlight matching Rex's #282c2d.
+      // Bottom-right specular arc (SE peak) -> subtle warm-neutral glass catchlight.
       layers.push(
         paintOverlay(
           rim.se,
-          Background.linear_gradient(315, Background.stop(g.glassRimSePeak, 0.0), Background.stop(g.glassRimEdge, 1.0)),
+          Background.linear_gradient(315, Background.stop(sePeak, 0.0), Background.stop(rimEdge, 1.0)),
           w,
           h
         )
       );
-      if (rim.top) layers.push(paintOverlay(rim.top, Background.solid(g.glassRimTop), w, h));
-      if (rim.bottom) layers.push(paintOverlay(rim.bottom, Background.solid(g.glassRimBottom), w, h));
+      if (rim.top) layers.push(paintOverlay(rim.top, Background.solid(rimTop), w, h));
+      if (rim.bottom) layers.push(paintOverlay(rim.bottom, Background.solid(rimBottom), w, h));
       if (rim.left) {
         layers.push(
           paintOverlay(
             rim.left,
-            Background.linear_gradient(180, Background.stop(g.glassRimEdge, 0.0), Background.stop(g.glassRimSide, 1.0)),
+            Background.linear_gradient(180, Background.stop(rimEdge, 0.0), Background.stop(rimSide, 1.0)),
             w,
             h
           )
@@ -115,7 +125,7 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
         layers.push(
           paintOverlay(
             rim.right,
-            Background.linear_gradient(180, Background.stop(g.glassRimSide, 0.0), Background.stop(g.glassRimEdge, 1.0)),
+            Background.linear_gradient(180, Background.stop(rimSide, 0.0), Background.stop(rimEdge, 1.0)),
             w,
             h
           )
@@ -125,7 +135,7 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
       layers.push(
         paintOverlay(
           rim.neOut,
-          Background.linear_gradient(135, Background.stop(g.glassRimTop, 0.0), Background.stop("#ffffff00", 1.0)),
+          Background.linear_gradient(135, Background.stop(rimTop, 0.0), Background.stop("#ffffff00", 1.0)),
           w,
           h
         )
@@ -133,7 +143,7 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
       layers.push(
         paintOverlay(
           rim.neIn,
-          Background.linear_gradient(135, Background.stop("#ffffff00", 0.0), Background.stop(g.glassRimSide, 1.0)),
+          Background.linear_gradient(135, Background.stop("#ffffff00", 0.0), Background.stop(rimSide, 1.0)),
           w,
           h
         )
@@ -141,7 +151,7 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
       layers.push(
         paintOverlay(
           rim.swOut,
-          Background.linear_gradient(135, Background.stop("#ffffff00", 0.0), Background.stop(g.glassRimBottom, 1.0)),
+          Background.linear_gradient(135, Background.stop("#ffffff00", 0.0), Background.stop(rimBottom, 1.0)),
           w,
           h
         )
@@ -149,25 +159,30 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
       layers.push(
         paintOverlay(
           rim.swIn,
-          Background.linear_gradient(135, Background.stop(g.glassRimSide, 0.0), Background.stop("#ffffff00", 1.0)),
+          Background.linear_gradient(135, Background.stop(rimSide, 0.0), Background.stop("#ffffff00", 1.0)),
           w,
           h
         )
       );
     } else {
-      layers.push(shape(div().absolute().inset(0).border_1().border_color(g.glassRimEdge)));
+      layers.push(shape(div().absolute().inset(0).border_1().border_color(rimEdge)));
     }
     return layers;
   }
 
-  // Light mode Rex Liquid Glass capsule: luminous white glass surface + calibrated soft halo
-  // + directional hairline rim fading smoothly at the NE/SW corners.
-  const layers = [
-    shape(div().absolute().top(-2).bottom(0).left(-1).right(-1).bg("#ffffff").shadow_md().opacity(0.32)),
-    shape(div().absolute().inset(-1).bg("#ffffff").shadow_lg().opacity(0.30)),
-    shape(div().absolute().inset(-1).bg("#ffffff").shadow_sm().opacity(0.14)),
-    shape(div().absolute().inset(0).bg(g.tabGlassBg)),
-  ];
+  // Light mode Rex Liquid Glass capsule: luminous glass surface + tight downward shadow
+  // matching Rex MaterialStyles-BlendTheme.json (blurRadius: 3.5, offsetY: 1..1.5, opacity: 0.15)
+  // without bleeding over adjacent rows, plus directional hairline rim fading cleanly at NE/SW.
+  const lightFill = inSpaceCard ? g.spaceCardActiveBg : g.tabGlassBg;
+  const layers = inSpaceCard
+    ? [
+        shape(div().absolute().top(1).bottom(-1).left(0).right(0).bg("#0000000c").shadow_sm().opacity(0.42)),
+        shape(div().absolute().inset(0).bg(lightFill)),
+      ]
+    : [
+        shape(div().absolute().top(1).bottom(-1).left(0).right(0).bg("#0000000a").shadow_sm().opacity(0.32)),
+        shape(div().absolute().inset(0).bg(lightFill)),
+      ];
   if (rim) {
     const { w, h } = rim;
     layers.push(paintOverlay(rim.nw, Background.solid(g.glassRimNwPeak), w, h));
@@ -179,7 +194,7 @@ export function renderLiquidGlassBackdrop(g, { width, height, radius, isCard = f
     layers.push(
       paintOverlay(
         rim.neOut,
-        Background.linear_gradient(135, Background.stop(g.glassRimTop, 0.0), Background.stop("#00000000", 1.0)),
+        Background.linear_gradient(135, Background.stop(g.glassRimTop, 0.0), Background.stop("#ffffff00", 1.0)),
         w,
         h
       )

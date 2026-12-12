@@ -123,6 +123,18 @@ export function glassPalette(t) {
       selected: "#232728",
       selectedBorder: "#ffffff19",
       tabGlassBg: "#171a1c",
+      spaceCardBg: "#1f2324",
+      spaceCardInsetBg: "#171b1c",
+      spaceCardDotRing: "#1f2324",
+      spaceCardRowText: "#b2b8c0",
+      spaceCardRowSub: "#878e98",
+      spaceCardActiveBg: "#171a1c",
+      spaceCardRimNwPeak: "#dceeff28",
+      spaceCardRimSePeak: "#ffffff24",
+      spaceCardRimTop: "#dceeff1f",
+      spaceCardRimBottom: "#ffffff1e",
+      spaceCardRimEdge: "#e8f2ff20",
+      spaceCardRimSide: "#ffffff18",
       glassRimNwPeak: "#dceeff1b",
       glassRimSePeak: "#ffffff19",
       glassRimTop: "#dceeff14",
@@ -188,6 +200,18 @@ export function glassPalette(t) {
     selected: "#ffffff",
     selectedBorder: "#00000012",
     tabGlassBg: "#ffffff",
+    spaceCardBg: "#efeff0",
+    spaceCardInsetBg: "#e4e5e7",
+    spaceCardDotRing: "#efeff0",
+    spaceCardRowText: "#555a62",
+    spaceCardRowSub: "#767b84",
+    spaceCardActiveBg: "#f6f6f7",
+    spaceCardRimNwPeak: "#ffffff",
+    spaceCardRimSePeak: "#00000014",
+    spaceCardRimTop: "#ffffff",
+    spaceCardRimBottom: "#00000012",
+    spaceCardRimEdge: "#0000000c",
+    spaceCardRimSide: "#0000000b",
     glassRimNwPeak: "#ffffff",
     glassRimSePeak: "#00000014",
     glassRimTop: "#ffffff",
@@ -512,12 +536,13 @@ export function statusBadgePill(t, status) {
   return statusMark(t, status, false);
 }
 
-export function statusDot(t, status) {
-  const slot = h_flex().w(14).flex_none().items_center().justify_center();
+export function statusDot(t, status, { color = null } = {}) {
+  const slot = h_flex().w(14).h(14).flex_none().items_center().justify_center();
+  const col = color ?? statusColor(t, status);
   if (status === "working") {
-    return slot.child(ownIcon("spinner", 12).text_color(statusColor(t, "working")).spin(900));
+    return slot.child(ownIcon("spinner", 12).text_color(col).spin(900));
   }
-  return slot.child(div().size(7).rounded_full().bg(statusColor(t, status)));
+  return slot.child(div().size(7).rounded_full().bg(col));
 }
 
 export function statusColor(t, status) {

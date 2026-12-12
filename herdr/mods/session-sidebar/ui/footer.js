@@ -5,6 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, spaces, updates } from "herdr";
 import { LOCAL_HOST_LABEL } from "../lib/model.js";
+import { SIDEBAR_GRID } from "../lib/sidebar_grid.js";
 import { glassPalette, ownIcon } from "./icons.js";
 import { toggleSidebar } from "./sidebar_layout.js";
 
@@ -93,7 +94,7 @@ export function renderFooterBar(t, {
     .h(38)
     .w_full()
     .flex_none()
-    .px(8)
+    .px(SIDEBAR_GRID.outerX)
     .pb(4)
     .gap(5)
     .items_center()
@@ -118,7 +119,7 @@ export function renderMachinesDropup(t, {
   const g = glassPalette(t);
   const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
   const triggerWidth = machineTriggerWidth(sidebarWidth);
-  const menuWidth = Math.min(212, Math.max(triggerWidth, Math.min(212, (sidebarWidth ?? 264) - 16)));
+  const menuWidth = Math.min(212, Math.max(triggerWidth, Math.min(212, (sidebarWidth ?? 264) - SIDEBAR_GRID.outerX * 2)));
 
   const items = [
     ...hosts.map((h) => ({
@@ -157,7 +158,7 @@ export function renderMachinesDropup(t, {
   let panel = v_flex()
     .id("ss-machines-dropup")
     .absolute()
-    .left(8)
+    .left(SIDEBAR_GRID.outerX)
     .bottom(42)
     .w(menuWidth)
     .p(5)

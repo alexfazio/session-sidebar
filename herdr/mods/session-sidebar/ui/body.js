@@ -28,19 +28,26 @@ import {
   OVERLAY_SCROLLBAR_REST_LANE_WIDTH,
   OVERLAY_SCROLLBAR_REST_THUMB_WIDTH,
   OVERLAY_SCROLLBAR_RIGHT_INSET,
+  OVERLAY_SCROLLBAR_THUMB_INSET,
   SIDEBAR_LIST_PAD_LEFT,
   SIDEBAR_LIST_PAD_RIGHT,
   computeOverlayScrollbar,
   scrollIndexForTrackPosition,
 } from "../lib/scrollbar.js";
+import { SIDEBAR_GRID, sidebarContentWidth } from "../lib/sidebar_grid.js";
 import {
   STATUS_ORDER,
-  expandCollapsedKeys,
+  advanceRevealState,
+  clearEphemeralKeys,
+  createRevealState,
+  effectiveCollapsedKeys,
+  recordTabViewed,
   reorderActivitySections,
   reorderPinnedIds,
+  setActivityLayout,
+  setCollapseKey,
   toggleActivityMode,
   toggleCollapseAllSpaces,
-  toggleCollapseKey,
 } from "../lib/state.js";
 import {
   activeTabRevealKeys,
@@ -50,6 +57,8 @@ import {
   computeTabMoveIndex,
   nextAttentionTab,
   stepActivityTab,
+  stepVisibleTab,
+  tabAgeForSort,
   updateActivityNavAnchor,
 } from "../lib/view_model.js";
 import {
@@ -74,7 +83,6 @@ import {
   updateState,
   writeHostCache,
   writeQuery,
-  writeState,
 } from "./actions.js";
 import {
   appTile,
@@ -93,6 +101,7 @@ import {
 import { renderFooterBar, renderMachinesDropup } from "./footer.js";
 import { renderLiquidGlassBackdrop } from "./liquid_glass.js";
 import { toggleSidebar } from "./sidebar_layout.js";
+import { renderActivitySpaceCard } from "./space_card.js";
 import { SidebarWatcher } from "./watcher.js";
 
 const RAIL_CELL = 38;
@@ -159,13 +168,16 @@ export class SidebarBody {
     this.hoveredRow = null;
     this.hoveredSection = null;
     this.hoveredSpace = null;
+    this.hoveredActivitySpace = null;
     this.hoveredHost = null;
     this.drag = null;      // { kind: "tab" | "pinned" | "space", id, spaceId?, machine? }
     this.dragOver = null;  // { id, after: boolean }
     this.lastBadge = undefined;
+    this.lastRecordedActiveTabId = null;
     this.activityNavAnchor = null;
     this.lastActiveCloseTrack = null;
-    this.lastRevealKey = null;
+    this.revealState = createRevealState();
+    this.revealRenderGen = 0;
     this.searchFocused = false;
     this.machinesOpen = false;
     this.machinesHoveredIdx = -1;
@@ -328,7 +340,7 @@ export class SidebarBody {
         div()
           .absolute()
           .top(geom.thumbTop)
-          .right(expanded ? 1 : 1)
+          .right(OVERLAY_SCROLLBAR_THUMB_INSET)
           .w(thumbW)
           .h(geom.thumbHeight)
           .rounded_full()
@@ -362,8 +374,17 @@ export class SidebarBody {
     cx.notify();
   }
 
+  toggleCollapsedGroup(key, currentlyCollapsed) {
+    this.revealState = clearEphemeralKeys(this.revealState, [key]);
+    updateState((s) => setCollapseKey(s, key, !currentlyCollapsed));
+  }
+
   handleCommand(cmd, cx) {
     if (cmd === "refresh") {
+      return;
+    }
+    if (cmd === "clear_peek") {
+      this.revealState = clearEphemeralKeys(this.revealState);
       return;
     }
     if (this.machinesOpen) {
@@ -381,6 +402,9 @@ export class SidebarBody {
         break;
       case "toggle_activity":
         updateState((s) => toggleActivityMode(s));
+        break;
+      case "toggle_activity_layout":
+        updateState((s) => setActivityLayout(s, s.activityLayout === "space" ? "tab" : "space", { activate: true }));
         break;
       case "open_view_menu":
         openViewMenu();
@@ -417,13 +441,19 @@ export class SidebarBody {
             this.activityNavAnchor = updateActivityNavAnchor(null, vm.activityNavEntries, target.id);
             selectTab(target);
           }
+        } else if (vm.mode === "none") {
+          const target = stepVisibleTab(vm.visibleNavEntries, snap.activeTabId, dir);
+          if (target) selectTab(target);
         } else {
           run(dir > 0 ? "tab.next" : "tab.prev");
         }
         break;
       }
       case "toggle_collapse_all":
-        updateState((s) => toggleCollapseAllSpaces(s, snap.spaces.map((sp) => sp.id)));
+        if (vm.mode !== "none") {
+          this.revealState = clearEphemeralKeys(this.revealState);
+          updateState((s) => toggleCollapseAllSpaces(s, snap.spaces.map((sp) => sp.id)));
+        }
         break;
       case "reopen_closed":
         reopenLastClosedTab(snap);
@@ -517,6 +547,15 @@ export class SidebarBody {
     }
     const activeTabNow = snap.activeTabId ? snap.tabsById.get(snap.activeTabId) : null;
     if (activeTabNow && !activeTabNow.offline) {
+      if (activeTabNow.id !== this.lastRecordedActiveTabId) {
+        const wasInitial = this.lastRecordedActiveTabId === null;
+        this.lastRecordedActiveTabId = activeTabNow.id;
+        const allHostsReady = this.watcher.machinesLoaded && snap.hosts.every((h) => h.online && !h.loading);
+        const pruneIds = allHostsReady ? new Set(snap.tabsById.keys()) : null;
+        if (!wasInitial || activeTabNow.viewedAt === null) {
+          updateState((s) => recordTabViewed(s, activeTabNow.id, Date.now(), pruneIds));
+        }
+      }
       this.lastActiveCloseTrack = {
         tabId: activeTabNow.id,
         hostKey: activeTabNow.hostKey,
@@ -604,9 +643,9 @@ export class SidebarBody {
     if (!parts.length) return null;
 
     return h_flex()
-      .mx(10)
+      .mx(SIDEBAR_GRID.outerX)
       .mb(6)
-      .px(9)
+      .px(SIDEBAR_GRID.headerPadX)
       .h(26)
       .flex_none()
       .items_center()
@@ -645,8 +684,8 @@ export class SidebarBody {
       .mt(first ? 2 : 10)
       .mb(1)
       .h(24)
-      .pl(8)
-      .pr(8)
+      .pl(SIDEBAR_GRID.headerPadX)
+      .pr(SIDEBAR_GRID.headerPadX)
       .gap(6)
       .flex_none()
       .items_center()
@@ -777,6 +816,7 @@ export class SidebarBody {
 
     const showHoverActions = isHovered && !tab.offline;
     const isTwoLine = detailed || Boolean(ctxText);
+    const displayAge = tabAgeForSort(tab, vm.effectiveSortBy);
 
     const closeBtn = h_flex()
       .id(`close-${rowId}`)
@@ -904,7 +944,7 @@ export class SidebarBody {
           : el.rounded(16)
     );
     const measuredActive = tab.active ? this.activePillSizes.get(rowId) : null;
-    const pillWidth = measuredActive?.w ?? Math.max(80, Math.round(this.currentSidebarWidth - SIDEBAR_LIST_PAD_LEFT - SIDEBAR_LIST_PAD_RIGHT));
+    const pillWidth = measuredActive?.w ?? sidebarContentWidth(this.currentSidebarWidth);
     const pillHeight = measuredActive?.h ?? (callout ? 78 : isTwoLine ? 44 : 30);
 
     const base = applyRowRadius(
@@ -912,8 +952,8 @@ export class SidebarBody {
         .id(rowId)
         .relative()
         .min_h(callout ? 44 : isTwoLine ? 42 : 30)
-        .pl(isTwoLine ? 9 : 10)
-        .pr(7)
+        .pl(SIDEBAR_GRID.tabRowPadX)
+        .pr(SIDEBAR_GRID.tabRowPadX)
         .py(4)
         .gap(8)
         .flex_none()
@@ -953,7 +993,7 @@ export class SidebarBody {
       )
       .child(
         div()
-          .pt(isTwoLine ? 1 : 2)
+          .pt(isTwoLine ? 4 : 2)
           .child(
             appTile(lead?.program, tab.status, t, {
               showDot: true,
@@ -1036,8 +1076,8 @@ export class SidebarBody {
                     )
                     .when(Boolean(line2Fade), (fadeEl) => fadeEl.child(line2Fade))
                 )
-                .when(Boolean(tab.age), (sub) =>
-                  sub.child(div().flex_none().text_size(11).line_height("15px").text_color(t.dim).opacity(0.85).child(tab.age))
+                .when(Boolean(displayAge), (sub) =>
+                  sub.child(div().flex_none().text_size(11).line_height("15px").text_color(t.dim).opacity(0.85).child(displayAge))
                 )
             )
           )
@@ -1062,11 +1102,11 @@ export class SidebarBody {
     return container;
   }
 
-  renderSpaceSection(t, g, sec, snap, state, vm, showHostTag) {
+  renderSpaceSection(t, g, sec, snap, state, vm, collapsedSet, showHostTag) {
     const { space: sp, host, tabs, allPinned } = sec;
     const key = `space:${sp.id}`;
     const holdsOutsideActive = Boolean(vm.outsideFilterTabId && tabs.some((tb) => tb.id === vm.outsideFilterTabId));
-    const collapsed = !vm.searching && !holdsOutsideActive && state.collapsed.includes(key);
+    const collapsed = !vm.searching && !holdsOutsideActive && collapsedSet.has(key);
     const fill = markFill(t, sp.color);
     const emoji = EMOJI_RE.exec(sp.name ?? "")?.[0];
     const displayName = emoji ? sp.name.slice(emoji.length).trimStart() : sp.name;
@@ -1083,8 +1123,8 @@ export class SidebarBody {
       .mt(1)
       .mb(0)
       .h(24)
-      .pl(8)
-      .pr(8)
+      .pl(SIDEBAR_GRID.headerPadX)
+      .pr(SIDEBAR_GRID.headerPadX)
       .gap(5)
       .flex_none()
       .items_center()
@@ -1118,8 +1158,8 @@ export class SidebarBody {
         this.dragOver = null;
         if (!activeDrag) return;
         cx.stop_propagation();
-        if (activeDrag.id === sp.id) {
-          if (!vm.searching) updateState((s) => toggleCollapseKey(s, key));
+        if ((activeDrag.kind === "space" || activeDrag.kind === "space-click") && activeDrag.id === sp.id) {
+          if (!vm.searching) this.toggleCollapsedGroup(key, collapsed);
           cx.notify();
           return;
         }
@@ -1139,7 +1179,7 @@ export class SidebarBody {
         el.child(div().flex_initial().min_w(0).truncate().text_size(10.5).text_color(t.dim).opacity(0.65).child(`· ${host.name}`))
       )
       .child(div().flex_1())
-      // Aligned to tab row columns: slot 1 (w=22) centered at E-46px (Pin / status), slot 2 (w=18) centered at E-19px (Close / age).
+      // Aligned to tab row columns: slot 1 (w=22) centered at E-56px (Pin), slot 2 (w=18) centered at E-29px (Close / status).
       .child(
         h_flex()
           .gap(7)
@@ -1213,7 +1253,7 @@ export class SidebarBody {
       return [
         head,
         div()
-          .pl(8)
+          .pl(SIDEBAR_GRID.headerPadX)
           .py(3)
           .mb(3)
           .text_size(11.5)
@@ -1242,8 +1282,8 @@ export class SidebarBody {
       .mt(first ? 2 : 16)
       .mb(1)
       .h(24)
-      .pl(8)
-      .pr(8)
+      .pl(SIDEBAR_GRID.headerPadX)
+      .pr(SIDEBAR_GRID.headerPadX)
       .gap(7)
       .flex_none()
       .items_center()
@@ -1260,7 +1300,7 @@ export class SidebarBody {
       })
       .on_click((_e, cx) => {
         if (!searching) {
-          updateState((s) => toggleCollapseKey(s, `host:${host.key}`));
+          this.toggleCollapsedGroup(`host:${host.key}`, collapsed);
           cx.notify();
         }
       })
@@ -1324,7 +1364,7 @@ export class SidebarBody {
     const open = state.discOpen;
     return v_flex()
       .flex_none()
-      .px(10)
+      .px(SIDEBAR_GRID.outerX)
       .py(5)
       .border_t(1)
       .border_color(g.hairline)
@@ -1502,35 +1542,40 @@ export class SidebarBody {
   render(t, narrow, sidebarWidth = 264, cx = null) {
     this.currentSidebarWidth = sidebarWidth;
     const g = glassPalette(t);
-    let state = readState();
+    const state = readState();
     const query = readQuery();
     const snap = this.buildLiveSnapshot();
-    const vm = buildViewModel(snap, state, query);
-    this.syncSideEffects(snap, vm);
+    const vmBase = buildViewModel(snap, state, query);
 
     const revealSeq = readRevealSeq();
-    const revealKey = snap.activeTabId ? `${narrow ? "rail" : vm.mode}:${snap.activeTabId}:${revealSeq}` : null;
-    const shouldReveal = Boolean(revealKey && revealKey !== this.lastRevealKey);
-    if (shouldReveal) {
-      this.lastRevealKey = revealKey;
-      if (!narrow && !vm.searching) {
-        const ancestorKeys = activeTabRevealKeys(vm, snap.activeTabId);
-        const expandedState = expandCollapsedKeys(state, ancestorKeys);
-        if (expandedState !== state) {
-          state = expandedState;
-          if (!checking()) writeState(state);
-        }
-      }
-    }
+    const revealMode = narrow ? "rail" : (vmBase.isActivitySpaceMode ? "activity-space" : vmBase.mode);
+    const ancestorKeys = !narrow && !vmBase.searching ? activeTabRevealKeys(vmBase, snap.activeTabId) : [];
+    const { next: nextRevealState, shouldScroll } = advanceRevealState(this.revealState, {
+      mode: revealMode,
+      activeTabId: snap.activeTabId,
+      revealSeq,
+      searching: vmBase.searching,
+      ancestorKeys,
+      persistedCollapsed: state.collapsed,
+    });
+    this.revealState = nextRevealState;
+
+    const effectiveCollapsed = effectiveCollapsedKeys(state.collapsed, this.revealState.ephemeralExpandedKeys);
+    const effectiveCollapsedSet = new Set(effectiveCollapsed);
+    const vm = this.revealState.ephemeralExpandedKeys.length > 0
+      ? buildViewModel(snap, { ...state, collapsed: effectiveCollapsed }, query)
+      : vmBase;
+    this.syncSideEffects(snap, vm);
 
     if (narrow) {
       this.machinesOpen = false;
-      return this.renderRail(t, g, snap, vm, shouldReveal);
+      return this.renderRail(t, g, snap, vm, shouldScroll);
     }
 
     const rows = [];
     let activeTabRowIdx = -1;
     let revealHeadIdx = -1;
+    let collapsedActiveHeadIdx = -1;
 
     if (vm.mode === "activity" || vm.mode === "status") {
       // Activity view: flat direct-child rows so scroll_to_item can reveal any active tab & header
@@ -1578,7 +1623,7 @@ export class SidebarBody {
         const sec = vm.activitySections[i];
         const isPinnedSec = sec.kind === "pinned";
         const holdsOutsideActive = Boolean(vm.outsideFilterTabId && sec.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
-        const collapsed = !vm.searching && !holdsOutsideActive && state.collapsed.includes(sec.key);
+        const collapsed = !vm.searching && !holdsOutsideActive && effectiveCollapsedSet.has(sec.key);
         const isDraggingSec = this.drag?.kind === "activity-section" && this.drag.id === sec.id;
         const isDropSec = this.dragOver?.kind === "activity-section" && this.dragOver.id === sec.id;
         const dropAfterSec = Boolean(this.dragOver?.after);
@@ -1586,14 +1631,14 @@ export class SidebarBody {
         const secHead = this.renderSectionHead(t, g, {
           id: `sec-${sec.id}`,
           label: sec.label,
-          count: sec.tabs.length,
+          count: sec.displayCount ?? sec.tabs.length,
           icon: isPinnedSec ? ownIcon("star-fill", 12.5).text_color(g.sectionText) : null,
           status: isPinnedSec ? null : sec.status,
           first: i === 0,
           collapsed,
           searching: vm.searching,
           activitySectionId: sec.id,
-          onToggle: () => updateState((s) => toggleCollapseKey(s, sec.key)),
+          onToggle: () => this.toggleCollapsedGroup(sec.key, collapsed),
           onRightClick: isPinnedSec ? () => openPinnedMenu() : null,
         });
 
@@ -1603,20 +1648,52 @@ export class SidebarBody {
           : null;
         rows.push(wrapActivityItem(secHead, sec, { isDraggingSec, dropLinePos: headDropPos }));
 
-        if (!collapsed) {
-          for (let ti = 0; ti < sec.tabs.length; ti++) {
-            const tab = sec.tabs[ti];
-            if (tab.id === snap.activeTabId) {
-              activeTabRowIdx = rows.length;
-              revealHeadIdx = secHeadIdx;
+        if (collapsed) {
+          if (sec.tabs.some((tb) => tb.id === snap.activeTabId)) {
+            collapsedActiveHeadIdx = secHeadIdx;
+          }
+        } else {
+          if (vm.isActivitySpaceMode && !isPinnedSec && Array.isArray(sec.spaceGroups)) {
+            for (let gi = 0; gi < sec.spaceGroups.length; gi++) {
+              const group = sec.spaceGroups[gi];
+              if (group.tabs.some((tb) => tb.id === snap.activeTabId)) {
+                const groupOutside = Boolean(vm.outsideFilterTabId && group.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
+                const groupFolded = group.isCard && !vm.searching && !groupOutside && effectiveCollapsedSet.has(group.key);
+                if (groupFolded) {
+                  collapsedActiveHeadIdx = rows.length;
+                } else {
+                  activeTabRowIdx = rows.length;
+                  revealHeadIdx = secHeadIdx;
+                }
+              }
+              const groupEl = group.isCard
+                ? renderActivitySpaceCard(this, t, g, group, effectiveCollapsedSet, vm, {
+                    secKey: sec.key,
+                    firstInSection: gi === 0,
+                  })
+                : this.renderTabRow(t, g, group.tabs[0], snap, state, vm, {
+                    groupKey: sec.key,
+                    showContext: true,
+                    draggable: false,
+                  });
+              const rowDropPos = isDropSec && dropAfterSec && gi === sec.spaceGroups.length - 1 ? "bottom" : null;
+              rows.push(wrapActivityItem(groupEl, sec, { isDraggingSec, dropLinePos: rowDropPos }));
             }
-            const tabEl = this.renderTabRow(t, g, tab, snap, state, vm, {
-              groupKey: isPinnedSec ? "pinned" : sec.key,
-              showContext: true,
-              draggable: isPinnedSec,
-            });
-            const rowDropPos = isDropSec && dropAfterSec && ti === sec.tabs.length - 1 ? "bottom" : null;
-            rows.push(wrapActivityItem(tabEl, sec, { isDraggingSec, dropLinePos: rowDropPos }));
+          } else {
+            for (let ti = 0; ti < sec.tabs.length; ti++) {
+              const tab = sec.tabs[ti];
+              if (tab.id === snap.activeTabId) {
+                activeTabRowIdx = rows.length;
+                revealHeadIdx = secHeadIdx;
+              }
+              const tabEl = this.renderTabRow(t, g, tab, snap, state, vm, {
+                groupKey: isPinnedSec ? "pinned" : sec.key,
+                showContext: true,
+                draggable: isPinnedSec,
+              });
+              const rowDropPos = isDropSec && dropAfterSec && ti === sec.tabs.length - 1 ? "bottom" : null;
+              rows.push(wrapActivityItem(tabEl, sec, { isDraggingSec, dropLinePos: rowDropPos }));
+            }
           }
         }
       }
@@ -1624,7 +1701,7 @@ export class SidebarBody {
       // 1. Pinned section on top in Host / Space views
       if (vm.pinnedTabs.length > 0) {
         const holdsOutsidePinned = Boolean(vm.outsideFilterTabId && vm.pinnedTabs.some((tb) => tb.id === vm.outsideFilterTabId));
-        const collapsed = !vm.searching && !holdsOutsidePinned && state.collapsed.includes("sec:pinned");
+        const collapsed = !vm.searching && !holdsOutsidePinned && effectiveCollapsedSet.has("sec:pinned");
         const pinnedHeadIdx = rows.length;
         rows.push(
           this.renderSectionHead(t, g, {
@@ -1635,31 +1712,52 @@ export class SidebarBody {
             first: true,
             collapsed,
             searching: vm.searching,
-            onToggle: () => updateState((s) => toggleCollapseKey(s, "sec:pinned")),
+            onToggle: () => this.toggleCollapsedGroup("sec:pinned", collapsed),
             onRightClick: () => openPinnedMenu(),
           })
         );
-        if (!collapsed) {
+        if (collapsed) {
+          if (vm.pinnedTabs.some((tb) => tb.id === snap.activeTabId)) {
+            collapsedActiveHeadIdx = pinnedHeadIdx;
+          }
+        } else {
           for (const tab of vm.pinnedTabs) {
             if (tab.id === snap.activeTabId) {
               activeTabRowIdx = rows.length;
               revealHeadIdx = pinnedHeadIdx;
             }
-            rows.push(this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: vm.detailed, draggable: true }));
+            rows.push(this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: vm.detailed || vm.mode === "none", draggable: true }));
           }
         }
       }
 
-      // 2. Main unpinned groups
-      if (vm.mode === "space") {
+      // 2. Main unpinned groups (or flat ungrouped timeline in Group by: None)
+      if (vm.mode === "none") {
+        for (let fi = 0; fi < vm.flatTabs.length; fi++) {
+          const tab = vm.flatTabs[fi];
+          if (tab.id === snap.activeTabId) {
+            activeTabRowIdx = rows.length;
+            revealHeadIdx = -1;
+          }
+          let row = this.renderTabRow(t, g, tab, snap, state, vm, {
+            groupKey: "flat",
+            showContext: true,
+            draggable: false,
+          });
+          if (fi === 0 && vm.pinnedTabs.length > 0) row = row.mt(6);
+          rows.push(row);
+        }
+      } else if (vm.mode === "space") {
         for (const sec of vm.spaceSections) {
           const spHeadIdx = rows.length;
-          const spRows = this.renderSpaceSection(t, g, sec, snap, state, vm, true);
-          if (spRows.length > 1) {
-            const activeInSp = sec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
-            if (activeInSp >= 0) {
+          const spRows = this.renderSpaceSection(t, g, sec, snap, state, vm, effectiveCollapsedSet, true);
+          const activeInSp = sec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
+          if (activeInSp >= 0) {
+            if (spRows.length > 1) {
               activeTabRowIdx = spHeadIdx + 1 + activeInSp;
               revealHeadIdx = spHeadIdx;
+            } else {
+              collapsedActiveHeadIdx = spHeadIdx;
             }
           }
           rows.push(...spRows);
@@ -1670,26 +1768,32 @@ export class SidebarBody {
           const hSec = vm.hostSections[hi];
           const hostKey = `host:${hSec.host.key}`;
           const hostHoldsOutside = Boolean(vm.outsideFilterTabId && hSec.spaces.some((s) => s.tabs.some((tb) => tb.id === vm.outsideFilterTabId)));
-          const hostCollapsed = !singleHost && !vm.searching && !hostHoldsOutside && state.collapsed.includes(hostKey);
+          const hostCollapsed = !singleHost && !vm.searching && !hostHoldsOutside && effectiveCollapsedSet.has(hostKey);
           const hostHeadIdx = !singleHost ? rows.length : -1;
           if (!singleHost) {
             rows.push(this.renderHostHead(t, g, hSec.host, hostCollapsed, vm.searching, hi === 0 && vm.pinnedTabs.length === 0));
           }
-          if (!hostCollapsed) {
+          if (hostCollapsed) {
+            if (hSec.spaces.some((s) => s.tabs.some((tb) => tb.id === snap.activeTabId))) {
+              collapsedActiveHeadIdx = hostHeadIdx;
+            }
+          } else {
             if (hSec.spaces.length === 0 && hSec.host.loading) {
-              rows.push(div().px(10).py(6).text_size(12.5).text_color(t.dim).child("Loading…"));
+              rows.push(div().px(SIDEBAR_GRID.headerPadX).py(6).text_size(12.5).text_color(t.dim).child("Loading…"));
             } else {
               for (let si = 0; si < hSec.spaces.length; si++) {
                 const spSec = hSec.spaces[si];
                 const spHeadIdx = rows.length;
-                const spRows = this.renderSpaceSection(t, g, spSec, snap, state, vm, false);
-                if (spRows.length > 1) {
-                  const activeInSp = spSec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
-                  if (activeInSp >= 0) {
+                const spRows = this.renderSpaceSection(t, g, spSec, snap, state, vm, effectiveCollapsedSet, false);
+                const activeInSp = spSec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
+                if (activeInSp >= 0) {
+                  if (spRows.length > 1) {
                     activeTabRowIdx = spHeadIdx + 1 + activeInSp;
                     revealHeadIdx = si === 0 && hostHeadIdx >= 0 && activeTabRowIdx - hostHeadIdx <= 4
                       ? hostHeadIdx
                       : spHeadIdx;
+                  } else {
+                    collapsedActiveHeadIdx = spHeadIdx;
                   }
                 }
                 rows.push(...spRows);
@@ -1700,14 +1804,15 @@ export class SidebarBody {
       }
     }
 
-    if (shouldReveal && activeTabRowIdx >= 0) {
-      this.scroll.scroll_to_item(activeTabRowIdx);
+    const scrollTargetIdx = activeTabRowIdx >= 0 ? activeTabRowIdx : collapsedActiveHeadIdx;
+    if (shouldScroll && scrollTargetIdx >= 0) {
+      this.scroll.scroll_to_item(scrollTargetIdx);
       if (!checking() && cx) {
-        const expectedKey = revealKey;
-        const headIdx = revealHeadIdx;
+        const expectedGen = ++this.revealRenderGen;
+        const headIdx = activeTabRowIdx >= 0 ? revealHeadIdx : -1;
         const shouldRevealHead = headIdx >= 0 && activeTabRowIdx > headIdx && activeTabRowIdx - headIdx <= 4;
         cx.timer.after(24, (c) => {
-          if (this.lastRevealKey !== expectedKey) return;
+          if (this.revealRenderGen !== expectedGen) return;
           if (shouldRevealHead) this.scroll.scroll_to_item(headIdx);
           this.handleSidebarScroll(c);
         });
@@ -1717,7 +1822,7 @@ export class SidebarBody {
     if (vm.totalVisibleTabs === 0) {
       rows.push(
         div()
-          .px(12)
+          .px(SIDEBAR_GRID.headerPadX)
           .py(20)
           .text_size(12.5)
           .text_color(t.dim)

@@ -19,7 +19,11 @@ import {
   markTabSeenInState,
   isTabMarkedSeen,
   toggleCollapseKey,
-  expandCollapsedKeys,
+  setCollapseKey,
+  createRevealState,
+  advanceRevealState,
+  clearEphemeralKeys,
+  effectiveCollapsedKeys,
   toggleCollapseAllSpaces,
   collapseOtherSpaces,
   pushClosedTab,
@@ -228,10 +232,13 @@ test("collapse helpers and closed-tab stack behave predictably", () => {
   s = collapseOtherSpaces(s, "s2", ["s1", "s2", "s3"]);
   assert.deepEqual(s.collapsed.sort(), ["space:s1", "space:s3"]);
 
-  // expandCollapsedKeys removes only the requested keys and returns the same reference when unchanged
-  const expanded = expandCollapsedKeys(s, ["space:s1", "host:mbp"]);
-  assert.deepEqual(expanded.collapsed, ["space:s3"]);
-  assert.strictEqual(expandCollapsedKeys(expanded, ["space:s1"]), expanded);
+  // setCollapseKey explicitly sets/clears a key and returns the same reference when unchanged
+  assert.strictEqual(setCollapseKey(s, "space:s1", true), s);
+  const uncollapsed = setCollapseKey(s, "space:s1", false);
+  assert.deepEqual(uncollapsed.collapsed, ["space:s3"]);
+  assert.strictEqual(setCollapseKey(uncollapsed, "space:s1", false), uncollapsed);
+  const recollapsed = setCollapseKey(uncollapsed, "host:mbp", true);
+  assert.deepEqual(recollapsed.collapsed.sort(), ["host:mbp", "space:s3"]);
 
   // Closed-tab stack LIFO capped cleanly
   s = pushClosedTab(s, { spaceId: "s1", name: "CICD-623", folder: "/tmp/a" });
@@ -242,4 +249,143 @@ test("collapse helpers and closed-tab stack behave predictably", () => {
   assert.equal(popped2.entry.name, "CICD-623");
   const popped3 = popClosedTab(popped2.state);
   assert.equal(popped3.entry, null);
+});
+
+test("advanceRevealState preserves persisted collapses across startup, mode switches, rail toggles, and tab navigation", () => {
+  const persisted = ["status:idle", "sec:pinned", "space:sp-obsidian", "host:mbp"];
+
+  // 1. Startup / mod reload never overrides persisted collapses, even across 2-frame activeTab hydration
+  let r = createRevealState();
+  let step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: null,
+    revealSeq: 0,
+    searching: false,
+    ancestorKeys: [],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+  assert.equal(step.shouldScroll, false);
+
+  step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: "t-idle-1",
+    revealSeq: 0,
+    searching: false,
+    ancestorKeys: ["status:idle"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+  assert.equal(step.shouldScroll, true);
+  assert.deepEqual(effectiveCollapsedKeys(persisted, r.ephemeralExpandedKeys), persisted);
+
+  // 2. Switching Activity -> Host -> Activity or folding/unfolding rail never expands collapsed sections
+  step = advanceRevealState(r, {
+    mode: "host",
+    activeTabId: "t-idle-1",
+    revealSeq: 0,
+    searching: false,
+    ancestorKeys: ["host:mbp", "space:sp-obsidian"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+  assert.equal(step.shouldScroll, true);
+
+  step = advanceRevealState(r, {
+    mode: "rail",
+    activeTabId: "t-idle-1",
+    revealSeq: 0,
+    searching: false,
+    ancestorKeys: [],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+
+  step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: "t-idle-1",
+    revealSeq: 0,
+    searching: false,
+    ancestorKeys: ["status:idle"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+
+  // 3. Explicit tab navigation into a collapsed group temporarily peeks ONLY its ancestors without mutating persisted
+  step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: "t-idle-2",
+    revealSeq: 1,
+    searching: false,
+    ancestorKeys: ["status:idle"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, ["status:idle"]);
+  assert.equal(step.shouldScroll, true);
+  assert.equal(effectiveCollapsedKeys(persisted, r.ephemeralExpandedKeys).includes("status:idle"), false);
+  assert.equal(persisted.includes("status:idle"), true);
+
+  // 4. Passive status change moving the active tab out of the peeked section immediately re-collapses it
+  step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: "t-idle-2",
+    revealSeq: 1,
+    searching: false,
+    ancestorKeys: ["status:working"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+  assert.equal(step.shouldScroll, false);
+
+  // 5. Navigating back into collapsed Pinned peeks sec:pinned; switching views clears the temporary peek
+  step = advanceRevealState(r, {
+    mode: "activity",
+    activeTabId: "t-pin-1",
+    revealSeq: 2,
+    searching: false,
+    ancestorKeys: ["sec:pinned"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, ["sec:pinned"]);
+
+  step = advanceRevealState(r, {
+    mode: "host",
+    activeTabId: "t-pin-1",
+    revealSeq: 2,
+    searching: false,
+    ancestorKeys: ["sec:pinned"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
+  assert.equal(effectiveCollapsedKeys(persisted, r.ephemeralExpandedKeys).includes("sec:pinned"), true);
+
+  // 6. Explicit click on a peeked header collapses it immediately on first click via clearEphemeralKeys + setCollapseKey
+  step = advanceRevealState(r, {
+    mode: "host",
+    activeTabId: "t-obs-1",
+    revealSeq: 3,
+    searching: false,
+    ancestorKeys: ["host:mbp", "space:sp-obsidian"],
+    persistedCollapsed: persisted,
+  });
+  r = step.next;
+  assert.deepEqual(r.ephemeralExpandedKeys, ["host:mbp", "space:sp-obsidian"]);
+
+  r = clearEphemeralKeys(r, ["space:sp-obsidian"]);
+  assert.deepEqual(r.ephemeralExpandedKeys, ["host:mbp"]);
+  const stillPersisted = setCollapseKey(normalizeState({ collapsed: persisted }), "space:sp-obsidian", true);
+  assert.equal(effectiveCollapsedKeys(stillPersisted.collapsed, r.ephemeralExpandedKeys).includes("space:sp-obsidian"), true);
+
+  // clearEphemeralKeys with no keys clears all temporary peeks (Collapse all / Collapse other spaces)
+  r = clearEphemeralKeys(r);
+  assert.deepEqual(r.ephemeralExpandedKeys, []);
 });

@@ -29,6 +29,7 @@ import {
   secondaryTabPanes,
 } from "../lib/model.js";
 import {
+  ACTIVITY_LAYOUTS,
   DEFAULT_ACTIVITY_SECTIONS,
   GROUP_MODES,
   SORT_MODES,
@@ -38,6 +39,7 @@ import {
   STATUS_ORDER,
   collapseOtherSpaces,
   reorderPinnedIds,
+  setActivityLayout,
   setGroupingMode,
   setHostPreset,
   setStatusPreset,
@@ -58,6 +60,7 @@ import {
   readQuery,
   readState,
   requestBodyRefresh,
+  requestCollapseSync,
   selectTab,
   toggleTabPin,
   unpinAllTabs,
@@ -172,7 +175,17 @@ function menuRow(t, id, {
   }
   if (value) row = row.child(div().flex_initial().min_w(0).max_w(96).truncate().text_size(11.5).text_color(metaColor).child(value));
   if (hint) row = row.child(div().flex_none().text_size(11.5).text_color(metaColor).child(hint));
-  if (checked) row = row.child(ownIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText));
+  if (checked) {
+    row = row.child(
+      h_flex()
+        .w(14)
+        .h(14)
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .child(ownIcon("check", 13).text_color(isHi ? g.menuAccentText : g.menuText))
+    );
+  }
   if (chevron) row = row.child(ownIcon("chevron-right", 11.5).text_color(metaColor));
   return row;
 }
@@ -257,6 +270,7 @@ export class SidebarOverlay {
     const hasCustomActivityOrder = (state.activitySectionOrder ?? DEFAULT_ACTIVITY_SECTIONS)
       .some((id, idx) => id !== DEFAULT_ACTIVITY_SECTIONS[idx]);
     const hasNonDefaults = state.groupBy !== "host" || state.sortBy !== "manual" || state.activity
+      || state.activityLayout !== "tab"
       || state.hostsFilter !== null || state.statusFilter !== null
       || !state.showPinnedInActivity || hasCustomActivityOrder;
 
@@ -324,11 +338,11 @@ export class SidebarOverlay {
       .child(menuRow(t, "vf-collapse", {
         icon: ownIcon(allCollapsed ? "chevron-down" : "chevron-right", 13.5),
         label: allCollapsed ? "Expand all" : "Collapse all",
-        disabled: spaceIds.length === 0,
+        disabled: spaceIds.length === 0 || activeGroup === "none",
         ...this.hoverHandlers("vf-collapse"),
         onClick: () => {
           updateState((s) => toggleCollapseAllSpaces(s, spaceIds));
-          requestBodyRefresh();
+          requestCollapseSync();
           closeSelf();
         },
       }))
@@ -352,6 +366,7 @@ export class SidebarOverlay {
             groupBy: "host",
             sortBy: "manual",
             activity: false,
+            activityLayout: "tab",
             hostsFilter: null,
             statusFilter: null,
             showPinnedInActivity: true,
@@ -364,14 +379,26 @@ export class SidebarOverlay {
 
     let rightItems = [];
     if (this.viewTab === "group") {
-      rightItems = Object.entries(GROUP_MODES).map(([id, label]) =>
-        menuRow(t, `grp-${id}`, {
-          label,
-          checked: activeGroup === id,
-          ...this.hoverHandlers(`grp-${id}`),
-          onClick: (_e, cx) => applyOverlayState((s) => setGroupingMode(s, id), cx),
-        })
-      );
+      rightItems = [
+        ...Object.entries(GROUP_MODES).map(([id, label]) =>
+          menuRow(t, `grp-${id}`, {
+            label,
+            checked: activeGroup === id,
+            ...this.hoverHandlers(`grp-${id}`),
+            onClick: (_e, cx) => applyOverlayState((s) => setGroupingMode(s, id), cx),
+          })
+        ),
+        div().mx(8).my(4).h(1).flex_none().bg(g.menuDivider),
+        div().px(8).pt(2).pb(3).text_size(11).font_semibold().text_color(g.menuSectionText).child("Activity layout"),
+        ...Object.entries(ACTIVITY_LAYOUTS).map(([id, label]) =>
+          menuRow(t, `act-layout-${id}`, {
+            label,
+            checked: state.activityLayout === id,
+            ...this.hoverHandlers(`act-layout-${id}`),
+            onClick: (_e, cx) => applyOverlayState((s) => setActivityLayout(s, id, { activate: true }), cx),
+          })
+        ),
+      ];
     } else if (this.viewTab === "sort") {
       rightItems = Object.entries(SORT_MODES).map(([id, label]) =>
         menuRow(t, `srt-${id}`, {
@@ -485,7 +512,15 @@ export class SidebarOverlay {
         .on_click((_e, cx) => applyOverlayState((s) => togglePinnedInActivity(s), cx))
         .child(menuCheckbox(t, state.showPinnedInActivity, pinnedHi))
         .child(div().flex_1().min_w(0).truncate().child("Pinned"))
-        .child(ownIcon("star-fill", 12).text_color(pinnedHi ? g.menuAccentText : g.sectionText)),
+        .child(
+          h_flex()
+            .w(14)
+            .h(14)
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .child(ownIcon("star-fill", 12).text_color(pinnedHi ? g.menuAccentText : g.sectionText))
+        ),
       ...STATUS_ORDER.map((st) => {
         const checked = activeStatuses.has(st);
         const rowId = `st-chk-${st}`;
@@ -511,7 +546,7 @@ export class SidebarOverlay {
           .on_click((_e, cx) => applyOverlayState((s) => toggleStatusFilter(s, st), cx))
           .child(menuCheckbox(t, checked, isHi))
           .child(div().flex_1().min_w(0).truncate().child(STATUS_META[st].label))
-          .child(isHi ? div().size(7).rounded_full().bg("#ffffffcc") : statusDot(t, st));
+          .child(statusDot(t, st, { color: isHi ? "#ffffffcc" : null }));
       }),
     ];
   }
@@ -520,6 +555,14 @@ export class SidebarOverlay {
     const g = glassPalette(t);
     const state = readState();
     const activeStatuses = new Set(state.statusFilter ?? STATUS_ORDER);
+    const layoutRows = Object.entries(ACTIVITY_LAYOUTS).map(([id, label]) =>
+      menuRow(t, `st-layout-${id}`, {
+        label,
+        checked: state.activityLayout === id,
+        ...this.hoverHandlers(`st-layout-${id}`),
+        onClick: (_e, cx) => applyOverlayState((s) => setActivityLayout(s, id, { activate: true }), cx),
+      })
+    );
     return v_flex()
       .id("ss-status-popover")
       .track_focus(this.focus)
@@ -530,7 +573,10 @@ export class SidebarOverlay {
       .on_key_down((e, cx) => {
         if (e.key === "escape") { closeSelf(); cx.stop_propagation(); }
       })
-      .child(div().px(8).pt(3).pb(4).text_size(11).font_semibold().text_color(g.menuSectionText).child("Status filter"))
+      .child(div().px(8).pt(3).pb(3).text_size(11).font_semibold().text_color(g.menuSectionText).child("Activity layout"))
+      .children(layoutRows)
+      .child(div().mx(8).my(4).h(1).flex_none().bg(g.menuDivider))
+      .child(div().px(8).pt(2).pb(3).text_size(11).font_semibold().text_color(g.menuSectionText).child("Status filter"))
       .children(this.buildStatusRows(t, state, activeStatuses));
   }
 
@@ -791,6 +837,7 @@ export class SidebarOverlay {
       }
 
       const fromTabBar = Boolean(this.options.fromTabBar);
+      const showMoveItems = !fromTabBar && (inPinned || (typeof this.options.groupKey === "string" && this.options.groupKey.startsWith("space:") && state.sortBy === "manual"));
       items = [
         { label: "Rename…", icon: ownIcon("square-pen", 13.5), hint: shortcutHint("tab.rename"), disabled: tab.offline, action: () => run("tab.rename", { id: tab.id }) },
         { label: pinned ? "Unpin" : "Pin to top", icon: ownIcon(pinned ? "pin-off" : "pin", 13.5), hint: shortcutHint("session-sidebar.toggle_pin"), disabled: tab.offline, action: () => { toggleTabPin(tab, vm.effectivePinnedIds); requestBodyRefresh(); } },
@@ -801,7 +848,7 @@ export class SidebarOverlay {
           ? [{ label: "Mark seen", icon: ownIcon("circle-check", 13.5), hint: shortcutHint("session-sidebar.mark_seen"), action: () => { markTabSeen(tab); requestBodyRefresh(); } }]
           : []),
         null,
-        ...(!fromTabBar
+        ...(showMoveItems
           ? [
               { label: "Move up", icon: ownIcon("arrow-up", 13.5), disabled: !onUp || tab.offline, action: onUp ?? (() => {}) },
               { label: "Move down", icon: ownIcon("arrow-down", 13.5), disabled: !onDown || tab.offline, action: onDown ?? (() => {}) },
@@ -840,7 +887,7 @@ export class SidebarOverlay {
         null,
         { label: "Move up", icon: ownIcon("arrow-up", 13.5), disabled: upIndex === null || sp.offline, action: () => { if (upIndex !== null) run("space.move", { id: sp.id, index: upIndex }); } },
         { label: "Move down", icon: ownIcon("arrow-down", 13.5), disabled: downIndex === null || sp.offline, action: () => { if (downIndex !== null) run("space.move", { id: sp.id, index: downIndex }); } },
-        { label: "Collapse other spaces", icon: ownIcon("layers", 13.5), action: () => { updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))); requestBodyRefresh(); } },
+        { label: "Collapse other spaces", icon: ownIcon("layers", 13.5), action: () => { updateState((s) => collapseOtherSpaces(s, sp.id, snap.spaces.map((o) => o.id))); requestCollapseSync(); } },
         null,
         { label: "Close space", icon: ownIcon("xmark", 12.5), disabled: sp.offline, action: () => run("space.close", { id: sp.id }) },
       ];

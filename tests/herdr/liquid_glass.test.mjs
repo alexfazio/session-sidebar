@@ -3,18 +3,35 @@ import assert from "node:assert/strict";
 
 import {
   OVERLAY_SCROLLBAR_HOVER_LANE_WIDTH,
+  OVERLAY_SCROLLBAR_HOVER_THUMB_WIDTH,
+  OVERLAY_SCROLLBAR_REST_THUMB_WIDTH,
   OVERLAY_SCROLLBAR_RIGHT_INSET,
+  OVERLAY_SCROLLBAR_THUMB_INSET,
+  SIDEBAR_LIST_PAD_LEFT,
   SIDEBAR_LIST_PAD_RIGHT,
 } from "../../herdr/mods/session-sidebar/lib/scrollbar.js";
+import { SIDEBAR_GRID } from "../../herdr/mods/session-sidebar/lib/sidebar_grid.js";
 import { buildLiquidGlassSpec } from "../../herdr/mods/session-sidebar/lib/liquid_glass_geom.js";
 
-test("sidebar list right padding keeps a clear non-overlapping gutter for the overlay scrollbar", () => {
-  // Even when the scrollbar expands on hover, its leftmost edge stays strictly to the right of tab rows.
-  const expandedFootprint = OVERLAY_SCROLLBAR_RIGHT_INSET + OVERLAY_SCROLLBAR_HOVER_LANE_WIDTH;
+test("sidebar outer margins are exactly symmetric and keep the overlay scrollbar clear of pills, cards, and row content", () => {
+  // Exact 0 pt left/right outer symmetry matching Rex's measured 10 pt margins
+  assert.equal(SIDEBAR_LIST_PAD_LEFT, SIDEBAR_LIST_PAD_RIGHT);
+  assert.equal(SIDEBAR_LIST_PAD_LEFT, SIDEBAR_GRID.outerX);
+  assert.equal(SIDEBAR_GRID.outerX, 10);
+
+  // Even when expanded on hover, the scrollbar lane stays strictly to the right of pills/cards (0 overlap)
+  const expandedLaneFootprint = OVERLAY_SCROLLBAR_RIGHT_INSET + OVERLAY_SCROLLBAR_HOVER_LANE_WIDTH;
   assert.ok(
-    SIDEBAR_LIST_PAD_RIGHT >= expandedFootprint + 3,
-    `expected list right padding (${SIDEBAR_LIST_PAD_RIGHT}pt) >= scrollbar expanded footprint (${expandedFootprint}pt) + 3pt gap`
+    expandedLaneFootprint <= SIDEBAR_LIST_PAD_RIGHT,
+    `expected expanded scrollbar lane (${expandedLaneFootprint}pt) <= right outer margin (${SIDEBAR_LIST_PAD_RIGHT}pt)`
   );
+
+  // Rest and expanded thumbs retain clean visual breathing room from pill/card rims
+  const restThumbFootprint = OVERLAY_SCROLLBAR_RIGHT_INSET + OVERLAY_SCROLLBAR_THUMB_INSET + OVERLAY_SCROLLBAR_REST_THUMB_WIDTH;
+  const hoverThumbFootprint = OVERLAY_SCROLLBAR_RIGHT_INSET + OVERLAY_SCROLLBAR_THUMB_INSET + OVERLAY_SCROLLBAR_HOVER_THUMB_WIDTH;
+  assert.ok(SIDEBAR_LIST_PAD_RIGHT - restThumbFootprint >= 3, "expected >= 3pt gap from rest thumb to pill rim");
+  assert.ok(SIDEBAR_LIST_PAD_RIGHT - hoverThumbFootprint >= 1, "expected >= 1pt gap from hovered thumb to pill rim");
+  assert.ok(SIDEBAR_GRID.contentX - expandedLaneFootprint >= 10, "expected >= 10pt clearance to inner row content");
 });
 
 test("buildLiquidGlassSpec generates directional NW/SE specular arcs and vanishing NE/SW corners for both normal pills and taller Activity cards", () => {

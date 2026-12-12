@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { window } from "herdr";
 import { toggleActivityMode } from "../lib/state.js";
+import { SIDEBAR_GRID } from "../lib/sidebar_grid.js";
 import { buildViewModel } from "../lib/view_model.js";
 import {
   collectSnapshot,
@@ -78,7 +79,7 @@ export function renderTopbar(t, narrow, mac) {
     : null;
 
   const activityBtn = state.showActivityBtn
-    ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (⌘. · right-click: Status filter)", {
+    ? iconButton(t, g, "ss-btn-activity", ownIcon(state.activity ? "eye-fill" : "eye", 20), "Activity view (⌘. · right-click: Layout & status filter)", {
         active: state.activity,
         pill: true,
         onClick: (_e, cx) => {
@@ -138,8 +139,8 @@ export function renderTopbar(t, narrow, mac) {
 
   return h_flex()
     .size_full()
-    .pr(8)
-    .pl(hasLights ? 78 : 10)
+    .pr(SIDEBAR_GRID.outerX)
+    .pl(hasLights ? SIDEBAR_GRID.topbarLightsLeft : SIDEBAR_GRID.outerX)
     .gap(3)
     .items_center()
     .on_mouse_down("right", (_e, cx) => {
