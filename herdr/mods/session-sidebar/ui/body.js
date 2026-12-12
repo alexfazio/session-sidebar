@@ -100,12 +100,12 @@ import {
 } from "./icons.js";
 import { renderFooterBar, renderMachinesDropup } from "./footer.js";
 import { renderLiquidGlassBackdrop } from "./liquid_glass.js";
-import { toggleSidebar } from "./sidebar_layout.js";
+import { DEFAULT_SIDEBAR_WIDTH, toggleSidebar } from "./sidebar_layout.js";
 import { renderActivitySpaceCard } from "./space_card.js";
 import { SidebarWatcher } from "./watcher.js";
 
 const RAIL_CELL = 38;
-const DEFAULT_TERMINAL_FONT_SIZE = 12;
+const DEFAULT_TERMINAL_FONT_SIZE = 14;
 const MIN_TERMINAL_FONT_SIZE = 8;
 const MAX_TERMINAL_FONT_SIZE = 32;
 
@@ -191,7 +191,7 @@ export class SidebarBody {
     this.scrollbarTrackBounds = null;
     this.scrollbarItemCount = 0;
     this.scrollbarLastThumbH = 28;
-    this.currentSidebarWidth = 264;
+    this.currentSidebarWidth = DEFAULT_SIDEBAR_WIDTH;
     this.activePillSizes = new Map();
     this.watcher = new SidebarWatcher(cx);
 
@@ -1539,7 +1539,7 @@ export class SidebarBody {
       .child(renderFooterBar(t, { narrow: true }));
   }
 
-  render(t, narrow, sidebarWidth = 264, cx = null) {
+  render(t, narrow, sidebarWidth = DEFAULT_SIDEBAR_WIDTH, cx = null) {
     this.currentSidebarWidth = sidebarWidth;
     const g = glassPalette(t);
     const state = readState();

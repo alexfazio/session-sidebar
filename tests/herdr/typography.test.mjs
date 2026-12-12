@@ -48,15 +48,18 @@ function findMainPane(node) {
   return null;
 }
 
-test("session-sidebar layout locks Rex-matched Menlo 12pt typography and grid metrics", () => {
+test("session-sidebar layout locks Menlo 14pt typography, 303px sidebar width, and grid metrics", () => {
   const layout = JSON.parse(fs.readFileSync(LAYOUT_PATH, "utf8"));
   assert.equal(layout.ui_font, ".SystemUIFont");
   assert.equal(layout.font, "Menlo");
-  assert.equal(layout.font_size, 12);
+  assert.equal(layout.font_size, 14);
   assert.equal(layout.font_weight, 400);
   assert.equal(layout.terminal_line_height, 1);
   assert.deepEqual(layout.terminal_padding, [16, 10]);
   assert.equal(layout.terminal_opacity, 1);
+
+  const sidebar = layout.children.find((child) => child.id === "sidebar");
+  assert.equal(sidebar?.size?.px, 303);
 
   const pane = findMainPane(layout);
   assert.ok(pane, "expected main pane config in session-sidebar layout");

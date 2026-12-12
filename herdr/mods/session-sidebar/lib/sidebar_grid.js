@@ -22,6 +22,6 @@ export const SIDEBAR_GRID = Object.freeze({
   scrollbarHoverThumbWidth: 7,
 });
 
-export function sidebarContentWidth(sidebarWidth = 264) {
-  return Math.max(80, Math.round((sidebarWidth ?? 264) - SIDEBAR_GRID.outerX * 2));
+export function sidebarContentWidth(sidebarWidth = 303) {
+  return Math.max(80, Math.round((sidebarWidth ?? 303) - SIDEBAR_GRID.outerX * 2));
 }

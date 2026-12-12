@@ -27,16 +27,16 @@ function footerIconBtn(t, g, id, glyph, label, onClick, iconSize = 17) {
     .child(ownIcon(glyph, iconSize));
 }
 
-export function machineTriggerWidth(sidebarWidth = 264) {
+export function machineTriggerWidth(sidebarWidth = 303) {
   // Fixed width derived only from sidebar width (never from the active machine name or focus)
   // so cycling tabs across machines never shifts the Filter pill or chevron horizontally.
-  return Math.min(140, Math.max(108, Math.round((sidebarWidth ?? 264) - 156)));
+  return Math.min(140, Math.max(108, Math.round((sidebarWidth ?? 303) - 156)));
 }
 
 export function renderFooterBar(t, {
   narrow = false,
   searchEl = null,
-  sidebarWidth = 264,
+  sidebarWidth = 303,
   machinesOpen = false,
   onToggleMachines = null,
 } = {}) {
@@ -108,7 +108,7 @@ export function renderFooterBar(t, {
 // so it never floats over the Filter bar or Settings button, and toggles cleanly on re-click.
 export function renderMachinesDropup(t, {
   hosts = [],
-  sidebarWidth = 264,
+  sidebarWidth = 303,
   hoveredIdx = -1,
   focusHandle = null,
   onHoverChange = null,
@@ -119,7 +119,7 @@ export function renderMachinesDropup(t, {
   const g = glassPalette(t);
   const activeMachine = spaces().find((s) => s.active)?.machine ?? null;
   const triggerWidth = machineTriggerWidth(sidebarWidth);
-  const menuWidth = Math.min(212, Math.max(triggerWidth, Math.min(212, (sidebarWidth ?? 264) - SIDEBAR_GRID.outerX * 2)));
+  const menuWidth = Math.min(212, Math.max(triggerWidth, Math.min(212, (sidebarWidth ?? 303) - SIDEBAR_GRID.outerX * 2)));
 
   const items = [
     ...hosts.map((h) => ({

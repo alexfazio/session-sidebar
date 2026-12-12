@@ -73,6 +73,7 @@ test("SIDEBAR_GRID unifies left/right symmetry and vertical content axes across 
   assert.equal(SIDEBAR_GRID.contentX, 20);
 
   // Content width subtracts symmetric outer margins and clamps safely on narrow widths
+  assert.equal(sidebarContentWidth(), 283);
   assert.equal(sidebarContentWidth(303), 283);
   assert.equal(sidebarContentWidth(264), 244);
   assert.equal(sidebarContentWidth(60), 80);

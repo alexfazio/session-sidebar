@@ -9,7 +9,7 @@
   },
   "ui_font": ".SystemUIFont",
   "font": "Menlo",
-  "font_size": 12,
+  "font_size": 14,
   "font_weight": 400,
   "terminal_line_height": 1.0,
   "terminal_padding": [16, 10],
@@ -134,7 +134,7 @@
     {
       "id": "sidebar",
       "type": "column",
-      "size": { "px": 264 },
+      "size": { "px": 303 },
       "min": 44,
       "max": 480,
       "resizable": false,
