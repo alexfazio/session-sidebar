@@ -1,5 +1,8 @@
 {
   "place": "none",
+  "link_handlers": [
+    { "kind": "file", "pattern": "." }
+  ],
   "palette": [
     { "title": "Session Sidebar: Go to tab, space, or agent", "command": "session-sidebar.open_picker", "keywords": "picker goto switch jump tab space agent" },
     { "title": "Session Sidebar: Toggle Activity view", "command": "session-sidebar.toggle_activity", "keywords": "eye activity status" },

@@ -40,11 +40,17 @@ if (!work.children.some((c) => c.content?.mod === "session-sidebar" && c.content
 if (!Array.isArray(manifest.palette) || manifest.palette.length < 10) {
   throw new Error("Expected palette commands in mod.json");
 }
+if (!Array.isArray(manifest.link_handlers) || manifest.link_handlers.length === 0) {
+  throw new Error("Expected link_handlers in mod.json");
+}
+if (!Array.isArray(layout.link_handlers) || !layout.link_handlers.includes("session-sidebar")) {
+  throw new Error("Expected session-sidebar in layout link_handlers");
+}
 const section = keys["layout:session-sidebar"];
 if (!section || Object.keys(section).length < 10) {
   throw new Error("Expected layout:session-sidebar bindings in keys.json");
 }
-console.log("JSON valid:", { parts, themes: ["rex-dark", "rex-light"], paletteCommands: manifest.palette.length, keyBindings: Object.keys(section).length });
+console.log("JSON valid:", { parts, themes: ["rex-dark", "rex-light"], paletteCommands: manifest.palette.length, linkHandlers: manifest.link_handlers.length, keyBindings: Object.keys(section).length });
 ' "$LAYOUT_FILE" "$MOD_DIR/mod.json" "$KEYS_FILE" "$ROOT_DIR/herdr/themes/rex-dark.json" "$ROOT_DIR/herdr/themes/rex-light.json"
 
 echo "==> [3/4] Static GPUI mod check (herdr-app check)"

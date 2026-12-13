@@ -3,6 +3,7 @@
   "type": "row",
   "title": "Session Sidebar",
   "preview": "layouts/session-sidebar.svg",
+  "link_handlers": ["session-sidebar"],
   "theme": {
     "dark": "rex-dark",
     "light": "rex-light"
