@@ -34,6 +34,24 @@ import {
   computeOverlayScrollbar,
   scrollIndexForTrackPosition,
 } from "../lib/scrollbar.js";
+import {
+  SPACE_BOTTOM_MB,
+  SPACE_DRAG_AUTOSCROLL_INTERVAL_MS,
+  SPACE_DRAG_THRESHOLD_PT,
+  SPACE_EMPTY_NOTE_H,
+  SPACE_HEAD_H,
+  SPACE_HEAD_MT,
+  SPACE_LIST_GAP,
+  SPACE_TAB_ROW_H,
+  buildLiveOrderedSections,
+  commitSpaceDragMoveIndex,
+  computeLiftedCardTop,
+  computeSpaceDragAutoscroll,
+  createSpaceDragSession,
+  measureSpaceSectionMetrics,
+  resolvePendingSpaceOrder,
+  stepSpaceDrag,
+} from "../lib/space_drag.js";
 import { SIDEBAR_GRID, sidebarContentWidth } from "../lib/sidebar_grid.js";
 import {
   STATUS_ORDER,
@@ -53,7 +71,6 @@ import {
   activeTabRevealKeys,
   buildViewModel,
   closeFallbackTabIds,
-  computeSpaceMoveIndex,
   computeTabMoveIndex,
   nextAttentionTab,
   stepActivityTab,
@@ -102,6 +119,7 @@ import { renderFooterBar, renderMachinesDropup } from "./footer.js";
 import { renderLiquidGlassBackdrop } from "./liquid_glass.js";
 import { DEFAULT_SIDEBAR_WIDTH, toggleSidebar } from "./sidebar_layout.js";
 import { renderActivitySpaceCard } from "./space_card.js";
+import { renderSpaceDragCard } from "./space_drag_card.js";
 import { SidebarWatcher } from "./watcher.js";
 
 const RAIL_CELL = 38;
@@ -170,8 +188,17 @@ export class SidebarBody {
     this.hoveredSpace = null;
     this.hoveredActivitySpace = null;
     this.hoveredHost = null;
-    this.drag = null;      // { kind: "tab" | "pinned" | "space", id, spaceId?, machine? }
+    this.drag = null;      // { kind: "tab" | "pinned" | "activity-section", id, spaceId? }
     this.dragOver = null;  // { id, after: boolean }
+    this.spaceDrag = null;
+    this.spaceDragSections = new Map();
+    this.spaceDragGen = 0;
+    this.spaceDragAutoscrollActive = false;
+    this.pendingSpaceOrder = null;
+    this.scrollViewportBounds = null;
+    this.bodyRootBounds = null;
+    this.renderedRowMetrics = [];
+    this.dragFocus = cx.focus_handle();
     this.lastBadge = undefined;
     this.lastRecordedActiveTabId = null;
     this.activityNavAnchor = null;
@@ -234,6 +261,7 @@ export class SidebarBody {
   close() {
     this.scrollbarFadeGen++;
     this.scrollbarSyncGen++;
+    this.spaceDragGen++;
     this.watcher.close();
   }
 
@@ -493,11 +521,97 @@ export class SidebarBody {
     cx.notify();
   }
 
+  cancelSpaceDrag(cx) {
+    if (!this.spaceDrag) return;
+    this.spaceDrag = null;
+    this.spaceDragAutoscrollActive = false;
+    this.spaceDragGen++;
+    cx?.notify();
+  }
+
+  getSpaceDragSections(drag) {
+    if (!drag?.scopeKey) return [];
+    return this.spaceDragSections.get(drag.scopeKey) ?? [];
+  }
+
+  syncSpaceDragAutoscroll(cx) {
+    if (checking() || !cx || !this.spaceDrag?.active) {
+      this.spaceDragAutoscrollActive = false;
+      this.spaceDragGen++;
+      return;
+    }
+    const viewportTop = this.scrollViewportBounds?.top ?? 0;
+    const viewportHeight = this.scroll.viewport_size()?.height ?? this.scrollViewportBounds?.height ?? 0;
+    const contentHeight = this.scroll.content_size()?.height ?? 0;
+    const offsetY = this.scroll.offset()?.y ?? 0;
+    const step = computeSpaceDragAutoscroll({
+      pointerY: this.spaceDrag.currentPointerY,
+      viewportTop,
+      viewportHeight,
+      offsetY,
+      contentHeight,
+      rowMetrics: this.renderedRowMetrics,
+    });
+    if (!step) {
+      if (this.spaceDragAutoscrollActive) {
+        this.spaceDragAutoscrollActive = false;
+        this.spaceDragGen++;
+      }
+      return;
+    }
+    if (this.spaceDragAutoscrollActive) return;
+
+    this.spaceDragAutoscrollActive = true;
+    const gen = ++this.spaceDragGen;
+    const tick = (c) => {
+      if (gen !== this.spaceDragGen || !this.spaceDrag?.active) {
+        this.spaceDragAutoscrollActive = false;
+        return;
+      }
+      const vTop = this.scrollViewportBounds?.top ?? 0;
+      const vH = this.scroll.viewport_size()?.height ?? this.scrollViewportBounds?.height ?? 0;
+      const cH = this.scroll.content_size()?.height ?? 0;
+      const curOff = this.scroll.offset()?.y ?? 0;
+      const nextStep = computeSpaceDragAutoscroll({
+        pointerY: this.spaceDrag.currentPointerY,
+        viewportTop: vTop,
+        viewportHeight: vH,
+        offsetY: curOff,
+        contentHeight: cH,
+        rowMetrics: this.renderedRowMetrics,
+      });
+      if (!nextStep) {
+        this.spaceDragAutoscrollActive = false;
+        return;
+      }
+      this.scroll.scroll_to_item(nextStep.targetIndex);
+      this.handleSidebarScroll(c);
+      const updated = stepSpaceDrag(this.spaceDrag, {
+        pointerY: this.spaceDrag.currentPointerY,
+        scrollY: this.scroll.offset()?.y ?? curOff,
+        sections: this.getSpaceDragSections(this.spaceDrag),
+      });
+      if (updated.drag) this.spaceDrag = updated.drag;
+      c.notify();
+      c.timer.after(SPACE_DRAG_AUTOSCROLL_INTERVAL_MS, tick);
+    };
+    cx.timer.after(SPACE_DRAG_AUTOSCROLL_INTERVAL_MS, tick);
+  }
+
   cancelDrag(cx) {
-    if (!this.drag) return;
-    this.drag = null;
-    this.dragOver = null;
-    cx.notify();
+    let changed = false;
+    if (this.drag) {
+      this.drag = null;
+      this.dragOver = null;
+      changed = true;
+    }
+    if (this.spaceDrag) {
+      this.spaceDrag = null;
+      this.spaceDragAutoscrollActive = false;
+      this.spaceDragGen++;
+      changed = true;
+    }
+    if (changed) cx?.notify();
   }
 
   buildLiveSnapshot() {
@@ -806,7 +920,8 @@ export class SidebarBody {
   renderTabRow(t, g, tab, snap, state, vm, { groupKey, showContext, draggable }) {
     const isPinned = vm.effectivePinnedIds.includes(tab.id);
     const rowId = `row-${groupKey}-${tab.id}`;
-    const isHovered = this.hoveredRow === rowId;
+    const spaceDragActive = Boolean(this.spaceDrag?.active);
+    const isHovered = !spaceDragActive && this.hoveredRow === rowId;
     const isDragging = this.drag && (this.drag.kind === "tab" || this.drag.kind === "pinned") && this.drag.id === tab.id;
     const isDropTarget = this.dragOver?.id === rowId;
     const dropAfter = Boolean(this.dragOver?.after);
@@ -892,7 +1007,7 @@ export class SidebarBody {
           }
         })
         .on_mouse_up("left", (_e, cx) => {
-          if (this.drag?.kind === "activity-section") return;
+          if (this.spaceDrag || this.drag?.kind === "activity-section") return;
           const activeDrag = this.drag;
           const over = this.dragOver;
           this.drag = null;
@@ -961,11 +1076,11 @@ export class SidebarBody {
         .border_color("#00000000")
         .items_start()
     )
-      .when(!tab.active, (el) => el.hover((s) => s.bg(g.rowHoverBg)))
+      .when(!tab.active && !spaceDragActive, (el) => el.hover((s) => s.bg(g.rowHoverBg)))
       .when(tab.offline, (el) => el.opacity(0.54))
       .when(isDragging, (el) => el.opacity(0.4))
       .transition("opacity", { duration: 120, easing: "ease-out" })
-      .cursor_pointer()
+      .when(!spaceDragActive, (el) => el.cursor_pointer())
       .tooltip(formatTabTooltip(tab))
       .when(tab.active, (el) =>
         el.on_size_change(({ width, height }, cx) => {
@@ -980,6 +1095,7 @@ export class SidebarBody {
         })
       )
       .on_hover((over, cx) => {
+        if (this.spaceDrag?.active) return;
         if (over) this.hoveredRow = rowId;
         else if (this.hoveredRow === rowId) this.hoveredRow = null;
         cx.notify();
@@ -1102,27 +1218,40 @@ export class SidebarBody {
     return container;
   }
 
-  renderSpaceSection(t, g, sec, snap, state, vm, collapsedSet, showHostTag) {
+  renderSpaceSection(t, g, sec, snap, state, vm, collapsedSet, showHostTag, scopeKey) {
     const { space: sp, host, tabs, allPinned } = sec;
     const key = `space:${sp.id}`;
     const holdsOutsideActive = Boolean(vm.outsideFilterTabId && tabs.some((tb) => tb.id === vm.outsideFilterTabId));
-    const collapsed = !vm.searching && !holdsOutsideActive && collapsedSet.has(key);
+    const collapsed = typeof sec.collapsed === "boolean"
+      ? sec.collapsed
+      : !vm.searching && !holdsOutsideActive && collapsedSet.has(key);
+    const spaceDragActive = Boolean(this.spaceDrag?.active);
+    const isLifted = spaceDragActive && this.spaceDrag.spaceId === sp.id;
+    const metrics = measureSpaceSectionMetrics({ collapsed, tabCount: tabs.length });
+
+    // While lifted into the floating Rex container card, keep an exact-height invisible slot
+    // in ss-scroll-list so sibling groups displace live without scrollbar or index jitter.
+    if (isLifted) {
+      return {
+        rows: metrics.rowHeights.map((h, i) => div().id(`sp-slot-${sp.id}-${i}`).h(h).flex_none()),
+        rowHeights: metrics.rowHeights,
+        collapsed,
+        isLifted: true,
+      };
+    }
+
     const fill = markFill(t, sp.color);
     const emoji = EMOJI_RE.exec(sp.name ?? "")?.[0];
     const displayName = emoji ? sp.name.slice(emoji.length).trimStart() : sp.name;
-    const isHovered = this.hoveredSpace === sp.id;
-    const isDragging = this.drag?.kind === "space" && this.drag.id === sp.id;
-    const isDropTarget = this.dragOver?.id === key;
-    const dropAfter = Boolean(this.dragOver?.after);
-
+    const isHovered = !spaceDragActive && this.hoveredSpace === sp.id;
     const mark = spaceMark(t, sp, fill);
 
     const head = h_flex()
       .id(`sp-head-${sp.id}`)
       .relative()
-      .mt(1)
+      .mt(SPACE_HEAD_MT)
       .mb(0)
-      .h(24)
+      .h(SPACE_HEAD_H)
       .pl(SIDEBAR_GRID.headerPadX)
       .pr(SIDEBAR_GRID.headerPadX)
       .gap(5)
@@ -1131,43 +1260,34 @@ export class SidebarBody {
       .rounded(7)
       .text_size(11)
       .when(sp.offline, (el) => el.opacity(0.54))
-      .when(isDragging, (el) => el.opacity(0.4))
-      .cursor_pointer()
+      .when(!spaceDragActive, (el) => el.cursor_pointer())
       .on_hover((over, cx) => {
+        if (this.spaceDrag?.active) return;
         if (over) this.hoveredSpace = sp.id;
         else if (this.hoveredSpace === sp.id) this.hoveredSpace = null;
         cx.notify();
       })
-      .on_mouse_down("left", () => {
-        this.drag = { kind: sp.offline ? "space-click" : "space", id: sp.id, machine: sp.machine };
-        this.dragOver = null;
-      })
-      .on_mouse_move((e, cx) => {
-        if (!this.drag || this.drag.kind !== "space" || this.drag.id === sp.id) return;
-        if ((this.drag.machine ?? null) !== (sp.machine ?? null)) return;
-        const after = (e.local_position?.y ?? 0) > 12;
-        if (this.dragOver?.id !== key || this.dragOver?.after !== after) {
-          this.dragOver = { id: key, after };
-          cx.notify();
-        }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const activeDrag = this.drag;
-        const over = this.dragOver;
+      .on_mouse_down("left", (e) => {
         this.drag = null;
         this.dragOver = null;
-        if (!activeDrag) return;
-        cx.stop_propagation();
-        if ((activeDrag.kind === "space" || activeDrag.kind === "space-click") && activeDrag.id === sp.id) {
-          if (!vm.searching) this.toggleCollapsedGroup(key, collapsed);
-          cx.notify();
-          return;
-        }
-        if (activeDrag.kind === "space" && over?.id === key) {
-          const targetIdx = computeSpaceMoveIndex(spaces(), activeDrag.id, sp.id, over.after);
-          if (targetIdx !== null) run("space.move", { id: activeDrag.id, index: targetIdx });
-        }
-        cx.notify();
+        const zoom = settings()?.zoom || 1;
+        const startPointerY = (e.position?.y ?? 0) / zoom;
+        const startHeaderWindowY = e.bounds ? e.bounds.y / zoom : startPointerY - SPACE_HEAD_H / 2;
+        const startScrollY = this.scroll.offset()?.y ?? 0;
+        const sections = this.spaceDragSections.get(scopeKey) ?? [];
+        this.spaceDrag = {
+          ...createSpaceDragSession({
+            spaceId: sp.id,
+            machine: sp.machine,
+            collapsed,
+            searching: vm.searching,
+            startPointerY,
+            startHeaderWindowY,
+            startScrollY,
+            sections,
+          }),
+          scopeKey,
+        };
       })
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
@@ -1232,34 +1352,30 @@ export class SidebarBody {
               .when(isHovered, (chev) => chev.hover((s) => s.text_color(t.foreground)))
               .child(ownIcon(collapsed ? "chevron-right" : "chevron-down", 16))
           )
-      )
-      .when(isDropTarget, (el) =>
-        el.child(
-          div()
-            .absolute()
-            .left(6)
-            .right(6)
-            .h(2)
-            .rounded_full()
-            .bg(t.accent)
-            .when(dropAfter, (l) => l.bottom(0))
-            .when(!dropAfter, (l) => l.top(0))
-        )
       );
 
-    if (collapsed) return [head];
+    if (collapsed) {
+      return { rows: [head], rowHeights: metrics.rowHeights, collapsed, isLifted: false };
+    }
 
     if (tabs.length === 0) {
-      return [
-        head,
-        div()
-          .pl(SIDEBAR_GRID.headerPadX)
-          .py(3)
-          .mb(3)
-          .text_size(11.5)
-          .text_color(t.dim)
-          .child(allPinned ? "All tabs pinned" : "No tabs"),
-      ];
+      return {
+        rows: [
+          head,
+          h_flex()
+            .h(SPACE_EMPTY_NOTE_H)
+            .mb(SPACE_BOTTOM_MB)
+            .pl(SIDEBAR_GRID.headerPadX)
+            .items_center()
+            .flex_none()
+            .text_size(11.5)
+            .text_color(t.dim)
+            .child(allPinned ? "All tabs pinned" : "No tabs"),
+        ],
+        rowHeights: metrics.rowHeights,
+        collapsed,
+        isLifted: false,
+      };
     }
 
     const out = [head];
@@ -1269,14 +1385,15 @@ export class SidebarBody {
         showContext: false,
         draggable: state.sortBy === "manual",
       });
-      if (idx === tabs.length - 1) row = row.mb(3);
+      if (idx === tabs.length - 1) row = row.mb(SPACE_BOTTOM_MB);
       out.push(row);
     }
-    return out;
+    return { rows: out, rowHeights: metrics.rowHeights, collapsed, isLifted: false };
   }
 
   renderHostHead(t, g, host, collapsed, searching, first = false) {
-    const isHovered = this.hoveredHost === host.key;
+    const spaceDragActive = Boolean(this.spaceDrag?.active);
+    const isHovered = !spaceDragActive && this.hoveredHost === host.key;
     return h_flex()
       .id(`host-head-${host.key}`)
       .mt(first ? 2 : 16)
@@ -1292,8 +1409,9 @@ export class SidebarBody {
       .font_semibold()
       .text_color(g.hostText)
       .when(!host.online, (el) => el.opacity(0.55))
-      .cursor_pointer()
+      .when(!spaceDragActive, (el) => el.cursor_pointer())
       .on_hover((over, cx) => {
+        if (this.spaceDrag?.active) return;
         if (over) this.hoveredHost = host.key;
         else if (this.hoveredHost === host.key) this.hoveredHost = null;
         cx.notify();
@@ -1572,7 +1690,41 @@ export class SidebarBody {
       return this.renderRail(t, g, snap, vm, shouldScroll);
     }
 
+    this.pendingSpaceOrder = resolvePendingSpaceOrder(this.pendingSpaceOrder, spaces(), Date.now());
+    this.spaceDragSections.clear();
+
     const rows = [];
+    const rowMetrics = [];
+    let metricY = 0;
+    const pushRow = (el, estH = SPACE_TAB_ROW_H) => {
+      rows.push(el);
+      rowMetrics.push({ top: metricY, bottom: metricY + estH });
+      metricY += estH + SPACE_LIST_GAP;
+    };
+    const annotateSpaces = (list, scopeKey) => {
+      const annotated = list.map((sec) => {
+        const key = `space:${sec.space.id}`;
+        const holdsOutside = Boolean(vm.outsideFilterTabId && sec.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
+        const collapsed = !vm.searching && !holdsOutside && effectiveCollapsedSet.has(key);
+        return { ...sec, collapsed };
+      });
+      this.spaceDragSections.set(scopeKey, annotated);
+      if (this.spaceDrag?.active && this.spaceDrag.scopeKey === scopeKey) {
+        return buildLiveOrderedSections(annotated, {
+          machine: this.spaceDrag.machine,
+          liveOrder: this.spaceDrag.liveOrder,
+        });
+      }
+      if (this.pendingSpaceOrder) {
+        return buildLiveOrderedSections(annotated, {
+          machine: this.pendingSpaceOrder.machine,
+          liveOrder: this.pendingSpaceOrder.ids,
+        });
+      }
+      return annotated;
+    };
+
+    let activeSpaceDragCard = null;
     let activeTabRowIdx = -1;
     let revealHeadIdx = -1;
     let collapsedActiveHeadIdx = -1;
@@ -1703,7 +1855,7 @@ export class SidebarBody {
         const holdsOutsidePinned = Boolean(vm.outsideFilterTabId && vm.pinnedTabs.some((tb) => tb.id === vm.outsideFilterTabId));
         const collapsed = !vm.searching && !holdsOutsidePinned && effectiveCollapsedSet.has("sec:pinned");
         const pinnedHeadIdx = rows.length;
-        rows.push(
+        pushRow(
           this.renderSectionHead(t, g, {
             id: "sec-pinned",
             label: "Pinned",
@@ -1714,7 +1866,8 @@ export class SidebarBody {
             searching: vm.searching,
             onToggle: () => this.toggleCollapsedGroup("sec:pinned", collapsed),
             onRightClick: () => openPinnedMenu(),
-          })
+          }),
+          28
         );
         if (collapsed) {
           if (vm.pinnedTabs.some((tb) => tb.id === snap.activeTabId)) {
@@ -1726,7 +1879,11 @@ export class SidebarBody {
               activeTabRowIdx = rows.length;
               revealHeadIdx = pinnedHeadIdx;
             }
-            rows.push(this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: vm.detailed || vm.mode === "none", draggable: true }));
+            const showCtx = vm.detailed || vm.mode === "none";
+            pushRow(
+              this.renderTabRow(t, g, tab, snap, state, vm, { groupKey: "pinned", showContext: showCtx, draggable: true }),
+              showCtx ? 44 : SPACE_TAB_ROW_H
+            );
           }
         }
       }
@@ -1745,22 +1902,29 @@ export class SidebarBody {
             draggable: false,
           });
           if (fi === 0 && vm.pinnedTabs.length > 0) row = row.mt(6);
-          rows.push(row);
+          pushRow(row, 44);
         }
       } else if (vm.mode === "space") {
-        for (const sec of vm.spaceSections) {
+        const scopeKey = "__space__";
+        const orderedSpaces = annotateSpaces(vm.spaceSections, scopeKey);
+        for (const sec of orderedSpaces) {
           const spHeadIdx = rows.length;
-          const spRows = this.renderSpaceSection(t, g, sec, snap, state, vm, effectiveCollapsedSet, true);
+          const rendered = this.renderSpaceSection(t, g, sec, snap, state, vm, effectiveCollapsedSet, true, scopeKey);
+          if (rendered.isLifted) {
+            activeSpaceDragCard = { sec, collapsed: rendered.collapsed, showHostTag: true };
+          }
           const activeInSp = sec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
           if (activeInSp >= 0) {
-            if (spRows.length > 1) {
+            if (rendered.rows.length > 1) {
               activeTabRowIdx = spHeadIdx + 1 + activeInSp;
               revealHeadIdx = spHeadIdx;
             } else {
               collapsedActiveHeadIdx = spHeadIdx;
             }
           }
-          rows.push(...spRows);
+          for (let ri = 0; ri < rendered.rows.length; ri++) {
+            pushRow(rendered.rows[ri], rendered.rowHeights[ri] ?? SPACE_TAB_ROW_H);
+          }
         }
       } else {
         const singleHost = snap.hosts.length === 1 && snap.hosts[0].local;
@@ -1770,8 +1934,12 @@ export class SidebarBody {
           const hostHoldsOutside = Boolean(vm.outsideFilterTabId && hSec.spaces.some((s) => s.tabs.some((tb) => tb.id === vm.outsideFilterTabId)));
           const hostCollapsed = !singleHost && !vm.searching && !hostHoldsOutside && effectiveCollapsedSet.has(hostKey);
           const hostHeadIdx = !singleHost ? rows.length : -1;
+          const isFirstHost = hi === 0 && vm.pinnedTabs.length === 0;
           if (!singleHost) {
-            rows.push(this.renderHostHead(t, g, hSec.host, hostCollapsed, vm.searching, hi === 0 && vm.pinnedTabs.length === 0));
+            pushRow(
+              this.renderHostHead(t, g, hSec.host, hostCollapsed, vm.searching, isFirstHost),
+              25 + (isFirstHost ? 2 : 16)
+            );
           }
           if (hostCollapsed) {
             if (hSec.spaces.some((s) => s.tabs.some((tb) => tb.id === snap.activeTabId))) {
@@ -1779,15 +1947,19 @@ export class SidebarBody {
             }
           } else {
             if (hSec.spaces.length === 0 && hSec.host.loading) {
-              rows.push(div().px(SIDEBAR_GRID.headerPadX).py(6).text_size(12.5).text_color(t.dim).child("Loading…"));
+              pushRow(div().px(SIDEBAR_GRID.headerPadX).py(6).text_size(12.5).text_color(t.dim).child("Loading…"), 28);
             } else {
-              for (let si = 0; si < hSec.spaces.length; si++) {
-                const spSec = hSec.spaces[si];
+              const orderedSpaces = annotateSpaces(hSec.spaces, hostKey);
+              for (let si = 0; si < orderedSpaces.length; si++) {
+                const spSec = orderedSpaces[si];
                 const spHeadIdx = rows.length;
-                const spRows = this.renderSpaceSection(t, g, spSec, snap, state, vm, effectiveCollapsedSet, false);
+                const rendered = this.renderSpaceSection(t, g, spSec, snap, state, vm, effectiveCollapsedSet, false, hostKey);
+                if (rendered.isLifted) {
+                  activeSpaceDragCard = { sec: spSec, collapsed: rendered.collapsed, showHostTag: false };
+                }
                 const activeInSp = spSec.tabs.findIndex((tb) => tb.id === snap.activeTabId);
                 if (activeInSp >= 0) {
-                  if (spRows.length > 1) {
+                  if (rendered.rows.length > 1) {
                     activeTabRowIdx = spHeadIdx + 1 + activeInSp;
                     revealHeadIdx = si === 0 && hostHeadIdx >= 0 && activeTabRowIdx - hostHeadIdx <= 4
                       ? hostHeadIdx
@@ -1796,7 +1968,9 @@ export class SidebarBody {
                     collapsedActiveHeadIdx = spHeadIdx;
                   }
                 }
-                rows.push(...spRows);
+                for (let ri = 0; ri < rendered.rows.length; ri++) {
+                  pushRow(rendered.rows[ri], rendered.rowHeights[ri] ?? SPACE_TAB_ROW_H);
+                }
               }
             }
           }
@@ -1832,8 +2006,26 @@ export class SidebarBody {
 
     const banner = this.renderFilterBanner(t, snap, state, vm);
     const drawer = this.renderDisconnectedDrawer(t, g, state, vm);
+    this.renderedRowMetrics = rowMetrics;
     this.scrollbarItemCount = rows.length;
     const overlayScrollbar = this.renderOverlayScrollbar(g);
+    const viewportTop = this.scrollViewportBounds?.top ?? this.bodyRootBounds?.top ?? 0;
+    const spaceDragActive = Boolean(this.spaceDrag?.active && activeSpaceDragCard);
+    const liftedSpaceCard = spaceDragActive
+      ? renderSpaceDragCard({
+          t,
+          g,
+          sec: activeSpaceDragCard.sec,
+          vm,
+          collapsed: activeSpaceDragCard.collapsed,
+          showHostTag: activeSpaceDragCard.showHostTag,
+          topY: computeLiftedCardTop({
+            drag: this.spaceDrag,
+            viewportTop,
+          }),
+          sidebarWidth,
+        })
+      : null;
 
     return v_flex()
       .id("ss-body-root")
@@ -1841,11 +2033,26 @@ export class SidebarBody {
       .min_h(0)
       .relative()
       .text_size(12.5)
+      .track_focus(this.dragFocus)
+      .when(spaceDragActive, (el) => el.cursor_grabbing())
       .on_size_change(({ height }) => {
         const zoom = settings()?.zoom || 1;
         recordMainHeight(height / zoom);
       })
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && this.spaceDrag) {
+          cx.stop_propagation();
+          this.cancelSpaceDrag(cx);
+        }
+      })
       .on_window_mouse_move((e, cx) => {
+        if (e.bounds) {
+          const zoom = settings()?.zoom || 1;
+          this.bodyRootBounds = {
+            top: e.bounds.y / zoom,
+            height: Math.max(1, e.bounds.height / zoom),
+          };
+        }
         if (this.scrollbarDragging) {
           if (e.pressed_button !== "left") {
             this.scrollbarDragging = false;
@@ -1857,14 +2064,87 @@ export class SidebarBody {
             this.scrollListToTrackY(localY, this.scrollbarTrackBounds.height, this.scrollbarLastThumbH, cx);
           }
         }
+        if (this.spaceDrag) {
+          if (e.pressed_button !== "left") {
+            this.cancelSpaceDrag(cx);
+          } else if (e.position) {
+            const zoom = settings()?.zoom || 1;
+            const pointerY = e.position.y / zoom;
+            const scrollY = this.scroll.offset()?.y ?? 0;
+            const res = stepSpaceDrag(this.spaceDrag, {
+              pointerY,
+              scrollY,
+              sections: this.getSpaceDragSections(this.spaceDrag),
+            });
+            if (res.drag) {
+              this.spaceDrag = res.drag;
+              if (res.activated) {
+                this.hoveredRow = null;
+                this.hoveredSpace = null;
+                this.hoveredHost = null;
+                this.dragFocus.focus();
+              }
+              if (res.drag.active) {
+                this.syncSpaceDragAutoscroll(cx);
+                cx.notify();
+              }
+            }
+          }
+          return;
+        }
         if (e.pressed_button !== "left") this.cancelDrag(cx);
+      })
+      .on_window_mouse_up("left", (_e, cx) => {
+        if (!this.spaceDrag) return;
+        const finished = this.spaceDrag;
+        this.spaceDrag = null;
+        this.spaceDragAutoscrollActive = false;
+        this.spaceDragGen++;
+        if (!finished.active) {
+          const movedY = Math.abs((finished.currentPointerY ?? finished.startPointerY) - finished.startPointerY);
+          if (!finished.searching && movedY < SPACE_DRAG_THRESHOLD_PT) {
+            this.toggleCollapsedGroup(`space:${finished.spaceId}`, finished.collapsed);
+          }
+          cx.notify();
+          return;
+        }
+        const targetIdx = commitSpaceDragMoveIndex(spaces(), finished);
+        if (targetIdx !== null) {
+          this.pendingSpaceOrder = {
+            machine: finished.machine,
+            ids: finished.liveOrder.slice(),
+            expiresAt: Date.now() + 600,
+          };
+          run("space.move", { id: finished.spaceId, index: targetIdx });
+        }
+        cx.notify();
       })
       .when(Boolean(banner), (el) => el.child(banner))
       .child(
         div()
+          .id("ss-scroll-viewport")
           .relative()
           .flex_1()
           .min_h(0)
+          .overflow_hidden()
+          .on_mouse_down("left", (e) => {
+            if (e.bounds) {
+              const zoom = settings()?.zoom || 1;
+              this.scrollViewportBounds = {
+                top: e.bounds.y / zoom,
+                height: Math.max(1, e.bounds.height / zoom),
+              };
+            }
+          })
+          .on_mouse_move((e) => {
+            if (e.bounds) {
+              const zoom = settings()?.zoom || 1;
+              this.scrollViewportBounds = {
+                top: e.bounds.y / zoom,
+                height: Math.max(1, e.bounds.height / zoom),
+              };
+            }
+          })
           .child(
             v_flex()
               .id("ss-scroll-list")
@@ -1877,6 +2157,7 @@ export class SidebarBody {
               .track_scroll(this.scroll)
               .on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))
               .on_mouse_up("left", (_e, cx) => {
+                if (this.spaceDrag) return;
                 if (this.drag?.kind === "activity-section" && this.dragOver?.kind === "activity-section" && this.drag.id !== this.dragOver.id) {
                   const src = this.drag.id;
                   const over = this.dragOver;
@@ -1890,6 +2171,7 @@ export class SidebarBody {
               })
               .children(rows.map((row) => row.on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))))
           )
+          .when(Boolean(liftedSpaceCard), (el) => el.child(liftedSpaceCard))
           .when(Boolean(overlayScrollbar), (el) => el.child(overlayScrollbar))
       )
       .when(Boolean(drawer), (el) => el.child(drawer))
