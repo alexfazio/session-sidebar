@@ -49,7 +49,7 @@ import {
   toggleStatusFilter,
   toggleTopbarItem,
 } from "../lib/state.js";
-import { buildViewModel, computeSpaceMoveIndex, computeTabMoveIndex } from "../lib/view_model.js";
+import { buildViewModel, computeSpaceMoveIndex, computeTabMoveIndex, nextTabAfterClose } from "../lib/view_model.js";
 import {
   closeOtherTabsWithConfirm,
   closeTabNow,
@@ -741,9 +741,16 @@ export class SidebarOverlay {
             if (tab) closeTabNow(tab, { nextTab: null });
           }
         } else {
+          const excludeIds = new Set(tabIds);
+          const activeClosing = tabIds.includes(snap.activeTabId) ? snap.tabsById.get(snap.activeTabId) : null;
+          if (activeClosing) {
+            const liveVm = buildViewModel(snap, readState(), readQuery());
+            const targetNext = nextTabAfterClose(liveVm, snap, activeClosing.id, null, excludeIds);
+            if (targetNext && !excludeIds.has(targetNext.id)) selectTab(targetNext);
+          }
           for (const id of tabIds) {
             const tab = snap.tabsById.get(id);
-            if (tab) closeTabNow(tab);
+            if (tab) closeTabNow(tab, { nextTab: null });
           }
         }
       }

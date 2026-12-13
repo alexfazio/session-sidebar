@@ -223,14 +223,14 @@ export function recordClosedTab(tab) {
   }));
 }
 
-export function closeTabNow(tab, { nextTab = undefined, anchor = null } = {}) {
+export function closeTabNow(tab, { nextTab = undefined, anchor = null, excludeIds = null } = {}) {
   if (!tab || tab.offline) return;
   let targetNext = nextTab;
   if (targetNext === undefined) {
     const liveSnap = collectSnapshot();
     if (liveSnap.activeTabId === tab.id) {
       const liveVm = buildViewModel(liveSnap, readState(), readQuery());
-      targetNext = nextTabAfterClose(liveVm, liveSnap, tab.id, anchor);
+      targetNext = nextTabAfterClose(liveVm, liveSnap, tab.id, anchor, excludeIds);
     }
   }
   recordClosedTab(tab);

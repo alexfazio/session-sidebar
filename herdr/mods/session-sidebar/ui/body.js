@@ -44,10 +44,12 @@ import {
   SPACE_LIST_GAP,
   SPACE_TAB_ROW_H,
   buildLiveOrderedSections,
+  commitActivitySectionDragOrder,
   commitSpaceDragMoveIndex,
   computeLiftedCardTop,
   computeSpaceDragAutoscroll,
   createSpaceDragSession,
+  measureActivitySectionMetrics,
   measureSpaceSectionMetrics,
   resolvePendingSpaceOrder,
   stepSpaceDrag,
@@ -60,7 +62,6 @@ import {
   createRevealState,
   effectiveCollapsedKeys,
   recordTabViewed,
-  reorderActivitySections,
   reorderPinnedIds,
   setActivityLayout,
   setCollapseKey,
@@ -119,7 +120,7 @@ import { renderFooterBar, renderMachinesDropup } from "./footer.js";
 import { renderLiquidGlassBackdrop } from "./liquid_glass.js";
 import { DEFAULT_SIDEBAR_WIDTH, toggleSidebar } from "./sidebar_layout.js";
 import { renderActivitySpaceCard } from "./space_card.js";
-import { renderSpaceDragCard } from "./space_drag_card.js";
+import { renderActivitySectionDragCard, renderSpaceDragCard } from "./space_drag_card.js";
 import { SidebarWatcher } from "./watcher.js";
 
 const RAIL_CELL = 38;
@@ -188,7 +189,7 @@ export class SidebarBody {
     this.hoveredSpace = null;
     this.hoveredActivitySpace = null;
     this.hoveredHost = null;
-    this.drag = null;      // { kind: "tab" | "pinned" | "activity-section", id, spaceId? }
+    this.drag = null;      // { kind: "tab" | "pinned", id, spaceId? }
     this.dragOver = null;  // { id, after: boolean }
     this.spaceDrag = null;
     this.spaceDragSections = new Map();
@@ -198,6 +199,7 @@ export class SidebarBody {
     this.scrollViewportBounds = null;
     this.bodyRootBounds = null;
     this.renderedRowMetrics = [];
+    this.activityRowHeights = new Map();
     this.dragFocus = cx.focus_handle();
     this.lastBadge = undefined;
     this.lastRecordedActiveTabId = null;
@@ -673,7 +675,7 @@ export class SidebarBody {
       this.lastActiveCloseTrack = {
         tabId: activeTabNow.id,
         hostKey: activeTabNow.hostKey,
-        fallbackIds: closeFallbackTabIds(vm, activeTabNow.id, this.activityNavAnchor),
+        fallbackIds: closeFallbackTabIds(vm, activeTabNow.id, this.activityNavAnchor, snap),
       };
     } else {
       this.lastActiveCloseTrack = null;
@@ -789,15 +791,51 @@ export class SidebarBody {
       );
   }
 
-  renderSectionHead(t, g, { id, label, count, icon = null, status = null, first = false, collapsed, searching, onToggle, onRightClick, activitySectionId = null }) {
+  recordActivityRowHeight(key, height) {
+    if (!key || !Number.isFinite(height) || height <= 0) return;
+    const h = Math.round(height);
+    if (this.activityRowHeights.get(key) === h) return;
+    if (this.activityRowHeights.size > 128) this.activityRowHeights.clear();
+    this.activityRowHeights.set(key, h);
+  }
+
+  estimateActivityTabHeight(tab) {
+    const hasCallout = tab.status === "blocked" || tab.status === "failed";
+    const hasDetail = hasCallout && Boolean(distinctDetail(tab.title, tab.summary));
+    const key = `tab:${tab.id}:${hasCallout ? 1 : 0}:${hasDetail ? 1 : 0}`;
+    return {
+      key,
+      height: this.activityRowHeights.get(key) ?? (hasCallout ? (hasDetail ? 84 : 69) : 42),
+    };
+  }
+
+  estimateActivitySpaceGroupHeight(group, groupFolded, firstInSection) {
+    if (!group.isCard) return this.estimateActivityTabHeight(group.tabs[0]);
+    const key = `card:${group.key}:${groupFolded ? "f" : group.tabs.length}:${firstInSection ? 1 : 0}`;
+    const cached = this.activityRowHeights.get(key);
+    if (cached) return { key, height: cached };
+    const headH = 22 + (firstInSection ? 2 : 6) + (groupFolded ? 2 : 4);
+    if (groupFolded) return { key, height: headH };
+    let bodyH = 4; // mb(4)
+    for (let i = 0; i < group.tabs.length; i++) {
+      const tb = group.tabs[i];
+      const hasCallout = tb.status === "blocked" || tb.status === "failed";
+      const hasDetail = hasCallout && Boolean(distinctDetail(tb.title, tb.summary));
+      bodyH += (hasCallout ? (hasDetail ? 86 : 72) : 44) + (i > 0 ? 2 : 0);
+    }
+    return { key, height: headH + bodyH };
+  }
+
+  renderSectionHead(t, g, { id, label, count, icon = null, status = null, first = false, collapsed, searching, onToggle, onRightClick, activitySectionId = null, sectionKey = null }) {
     const dot = status ? sectionStatusDot(t, status) : null;
     const leadingMark = icon ?? dot;
-    const isHovered = this.hoveredSection === id;
+    const spaceDragActive = Boolean(this.spaceDrag?.active);
+    const isHovered = !spaceDragActive && this.hoveredSection === id;
     let el = h_flex()
       .id(id)
       .mt(first ? 2 : 10)
       .mb(1)
-      .h(24)
+      .h(SPACE_HEAD_H)
       .pl(SIDEBAR_GRID.headerPadX)
       .pr(SIDEBAR_GRID.headerPadX)
       .gap(6)
@@ -805,8 +843,9 @@ export class SidebarBody {
       .items_center()
       .rounded(7)
       .text_size(11)
-      .cursor_pointer()
+      .when(!spaceDragActive, (h) => h.cursor_pointer())
       .on_hover((over, cx) => {
+        if (this.spaceDrag?.active) return;
         if (over) this.hoveredSection = id;
         else if (this.hoveredSection === id) this.hoveredSection = null;
         cx.notify();
@@ -840,38 +879,30 @@ export class SidebarBody {
       );
 
     if (activitySectionId) {
-      el = el
-        .on_mouse_down("left", (_e, cx) => {
-          cx.stop_propagation();
-          this.drag = { kind: "activity-section", id: activitySectionId };
-          this.dragOver = null;
-        })
-        .on_mouse_move((e, cx) => {
-          if (this.drag?.kind !== "activity-section" || this.drag.id === activitySectionId) return;
-          cx.stop_propagation();
-          const after = (e.local_position?.y ?? 0) > 12;
-          if (this.dragOver?.kind !== "activity-section" || this.dragOver?.id !== activitySectionId || this.dragOver?.after !== after) {
-            this.dragOver = { kind: "activity-section", id: activitySectionId, after };
-            cx.notify();
-          }
-        })
-        .on_mouse_up("left", (_e, cx) => {
-          const activeDrag = this.drag;
-          const over = this.dragOver;
-          this.drag = null;
-          this.dragOver = null;
-          if (!activeDrag) return;
-          cx.stop_propagation();
-          if (activeDrag.kind === "activity-section" && activeDrag.id === activitySectionId) {
-            if (!searching) onToggle(cx);
-            cx.notify();
-            return;
-          }
-          if (activeDrag.kind === "activity-section" && over?.kind === "activity-section") {
-            updateState((s) => reorderActivitySections(s, activeDrag.id, over.id, over.after));
-          }
-          cx.notify();
-        });
+      el = el.on_mouse_down("left", (e) => {
+        this.drag = null;
+        this.dragOver = null;
+        const zoom = settings()?.zoom || 1;
+        const startPointerY = (e.position?.y ?? 0) / zoom;
+        const startHeaderWindowY = e.bounds ? e.bounds.y / zoom : startPointerY - SPACE_HEAD_H / 2;
+        const startScrollY = this.scroll.offset()?.y ?? 0;
+        const sections = this.spaceDragSections.get("__activity__") ?? [];
+        this.spaceDrag = {
+          ...createSpaceDragSession({
+            spaceId: activitySectionId,
+            machine: null,
+            collapsed,
+            searching,
+            startPointerY,
+            startHeaderWindowY,
+            startScrollY,
+            sections,
+          }),
+          scopeKey: "__activity__",
+          kind: "activity-section",
+          sectionKey: sectionKey ?? (activitySectionId === "pinned" ? "sec:pinned" : `status:${activitySectionId}`),
+        };
+      });
     } else {
       el = el.on_click((_e, cx) => {
         if (!searching) {
@@ -917,10 +948,10 @@ export class SidebarBody {
       );
   }
 
-  renderTabRow(t, g, tab, snap, state, vm, { groupKey, showContext, draggable }) {
+  renderTabRow(t, g, tab, snap, state, vm, { groupKey, showContext, draggable, inDragCard = false, measureKey = null }) {
     const isPinned = vm.effectivePinnedIds.includes(tab.id);
     const rowId = `row-${groupKey}-${tab.id}`;
-    const spaceDragActive = Boolean(this.spaceDrag?.active);
+    const spaceDragActive = Boolean(this.spaceDrag?.active) || inDragCard;
     const isHovered = !spaceDragActive && this.hoveredRow === rowId;
     const isDragging = this.drag && (this.drag.kind === "tab" || this.drag.kind === "pinned") && this.drag.id === tab.id;
     const isDropTarget = this.dragOver?.id === rowId;
@@ -1007,7 +1038,7 @@ export class SidebarBody {
           }
         })
         .on_mouse_up("left", (_e, cx) => {
-          if (this.spaceDrag || this.drag?.kind === "activity-section") return;
+          if (this.spaceDrag) return;
           const activeDrag = this.drag;
           const over = this.dragOver;
           this.drag = null;
@@ -1045,7 +1076,7 @@ export class SidebarBody {
     const showActivitySpinner = detailed && tab.status === "working";
     const maxTitleCharsForPath = showHoverActions ? 16 : showActivitySpinner ? 19 : 22;
     const showPath = detailed && Boolean(tab.displayPath) && tab.title.length <= maxTitleCharsForPath;
-    const rowBg = tab.active ? g.rowActiveBg : isHovered ? g.rowHoverBg : g.rowBg;
+    const rowBg = tab.active ? g.rowActiveBg : inDragCard ? g.dragCardFadeBg : isHovered ? g.rowHoverBg : g.rowBg;
     const line1H = isTwoLine ? 17 : 20;
     const line1Fade = fadeEdgeMask(rowBg, 22, line1H);
     const line2Fade = fadeEdgeMask(rowBg, 18, 15);
@@ -1082,11 +1113,13 @@ export class SidebarBody {
       .transition("opacity", { duration: 120, easing: "ease-out" })
       .when(!spaceDragActive, (el) => el.cursor_pointer())
       .tooltip(formatTabTooltip(tab))
-      .when(tab.active, (el) =>
+      .when(tab.active || Boolean(measureKey && !inDragCard), (el) =>
         el.on_size_change(({ width, height }, cx) => {
           const zoom = settings()?.zoom || 1;
           const w = Math.round(width / zoom);
           const h = Math.round(height / zoom);
+          if (measureKey && !inDragCard) this.recordActivityRowHeight(measureKey, h);
+          if (!tab.active) return;
           const prev = this.activePillSizes.get(rowId);
           if (prev && prev.w === w && prev.h === h) return;
           if (this.activePillSizes.size > 32) this.activePillSizes.clear();
@@ -1113,7 +1146,7 @@ export class SidebarBody {
           .child(
             appTile(lead?.program, tab.status, t, {
               showDot: true,
-              dotRing: tab.active ? g.dotRingSelected : g.dotRing,
+              dotRing: tab.active ? g.dotRingSelected : inDragCard ? g.dragCardFadeBg : g.dotRing,
               stackPrograms,
             })
           )
@@ -1730,55 +1763,107 @@ export class SidebarBody {
     let collapsedActiveHeadIdx = -1;
 
     if (vm.mode === "activity" || vm.mode === "status") {
-      // Activity view: flat direct-child rows so scroll_to_item can reveal any active tab & header
-      const sectionDropLine = (pos) =>
-        div()
-          .absolute()
-          .left(6)
-          .right(6)
-          .h(2)
-          .rounded_full()
-          .bg(t.accent)
-          .when(pos === "top", (line) => line.top(0))
-          .when(pos === "top-offset", (line) => line.top(4))
-          .when(pos === "bottom", (line) => line.bottom(0));
-
-      const wrapActivityItem = (el, sec, { isDraggingSec, dropLinePos = null }) =>
-        div()
-          .relative()
-          .flex_none()
-          .when(isDraggingSec, (w) => w.opacity(0.4))
-          .transition("opacity", { duration: 120, easing: "ease-out" })
-          .on_mouse_move((_e, c) => {
-            if (this.drag?.kind !== "activity-section" || this.drag.id === sec.id) return;
-            if (this.dragOver?.kind !== "activity-section" || this.dragOver?.id !== sec.id || !this.dragOver?.after) {
-              this.dragOver = { kind: "activity-section", id: sec.id, after: true };
-              c.notify();
-            }
-          })
-          .on_mouse_up("left", (_e, c) => {
-            if (this.drag?.kind !== "activity-section") return;
-            const activeDrag = this.drag;
-            const over = this.dragOver;
-            this.drag = null;
-            this.dragOver = null;
-            c.stop_propagation();
-            if (over?.kind === "activity-section" && activeDrag.id !== over.id) {
-              updateState((s) => reorderActivitySections(s, activeDrag.id, over.id, over.after));
-            }
-            c.notify();
-          })
-          .child(el)
-          .when(Boolean(dropLinePos), (w) => w.child(sectionDropLine(dropLinePos)));
-
-      for (let i = 0; i < vm.activitySections.length; i++) {
-        const sec = vm.activitySections[i];
+      // Activity view: flat direct-child rows with Rex-style lifted section container drag
+      const annotatedActivity = vm.activitySections.map((sec) => {
         const isPinnedSec = sec.kind === "pinned";
         const holdsOutsideActive = Boolean(vm.outsideFilterTabId && sec.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
         const collapsed = !vm.searching && !holdsOutsideActive && effectiveCollapsedSet.has(sec.key);
-        const isDraggingSec = this.drag?.kind === "activity-section" && this.drag.id === sec.id;
-        const isDropSec = this.dragOver?.kind === "activity-section" && this.dragOver.id === sec.id;
-        const dropAfterSec = Boolean(this.dragOver?.after);
+        const childSpecs = [];
+        if (!collapsed) {
+          if (vm.isActivitySpaceMode && !isPinnedSec && Array.isArray(sec.spaceGroups)) {
+            for (let gi = 0; gi < sec.spaceGroups.length; gi++) {
+              const group = sec.spaceGroups[gi];
+              const groupOutside = Boolean(vm.outsideFilterTabId && group.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
+              const groupFolded = group.isCard && !vm.searching && !groupOutside && effectiveCollapsedSet.has(group.key);
+              const est = this.estimateActivitySpaceGroupHeight(group, groupFolded, gi === 0);
+              childSpecs.push({ kind: "space-group", group, groupFolded, firstInSection: gi === 0, ...est });
+            }
+          } else {
+            for (const tab of sec.tabs) {
+              const est = this.estimateActivityTabHeight(tab);
+              childSpecs.push({ kind: "tab", tab, ...est });
+            }
+          }
+        }
+        return {
+          space: { id: sec.id, machine: null, offline: false, name: sec.label },
+          sec,
+          isPinnedSec,
+          collapsed,
+          isActivitySection: true,
+          childSpecs,
+          childHeights: childSpecs.map((c) => c.height),
+        };
+      });
+
+      this.spaceDragSections.set("__activity__", annotatedActivity);
+      const orderedActivity = (this.spaceDrag?.active && this.spaceDrag.scopeKey === "__activity__")
+        ? buildLiveOrderedSections(annotatedActivity, {
+            machine: null,
+            liveOrder: this.spaceDrag.liveOrder,
+          })
+        : annotatedActivity;
+
+      const renderActivityChild = (entry, spec, { inDragCard = false } = {}) => {
+        const { sec, isPinnedSec } = entry;
+        if (spec.kind === "space-group") {
+          const { group, firstInSection } = spec;
+          if (group.isCard) {
+            const cardEl = renderActivitySpaceCard(this, t, g, group, effectiveCollapsedSet, vm, {
+              secKey: sec.key,
+              firstInSection,
+            });
+            return inDragCard
+              ? cardEl
+              : cardEl.id(`act-sp-wrap-${group.spaceId}`).on_size_change(({ height }) => {
+                  const zoom = settings()?.zoom || 1;
+                  this.recordActivityRowHeight(spec.key, height / zoom);
+                });
+          }
+          return this.renderTabRow(t, g, group.tabs[0], snap, state, vm, {
+            groupKey: sec.key,
+            showContext: true,
+            draggable: false,
+            inDragCard,
+            measureKey: inDragCard ? null : spec.key,
+          });
+        }
+        return this.renderTabRow(t, g, spec.tab, snap, state, vm, {
+          groupKey: isPinnedSec ? "pinned" : sec.key,
+          showContext: true,
+          draggable: isPinnedSec && !inDragCard,
+          inDragCard,
+          measureKey: inDragCard ? null : spec.key,
+        });
+      };
+
+      for (let i = 0; i < orderedActivity.length; i++) {
+        const entry = orderedActivity[i];
+        const { sec, isPinnedSec, collapsed, childSpecs, childHeights } = entry;
+        const metrics = measureActivitySectionMetrics({ first: i === 0, collapsed, childHeights });
+        const isLifted = Boolean(
+          this.spaceDrag?.active
+          && this.spaceDrag.kind === "activity-section"
+          && this.spaceDrag.spaceId === sec.id
+        );
+
+        const secHeadIdx = rows.length;
+        if (isLifted) {
+          for (let ri = 0; ri < metrics.rowHeights.length; ri++) {
+            pushRow(div().id(`act-slot-${sec.id}-${ri}`).h(metrics.rowHeights[ri]).flex_none(), metrics.rowHeights[ri]);
+          }
+          const childElements = collapsed
+            ? []
+            : childSpecs.map((spec) => renderActivityChild(entry, spec, { inDragCard: true }));
+          activeSpaceDragCard = {
+            kind: "activity-section",
+            sec,
+            collapsed,
+            visualHeight: metrics.visualHeight,
+            childElements,
+          };
+          continue;
+        }
 
         const secHead = this.renderSectionHead(t, g, {
           id: `sec-${sec.id}`,
@@ -1790,62 +1875,33 @@ export class SidebarBody {
           collapsed,
           searching: vm.searching,
           activitySectionId: sec.id,
+          sectionKey: sec.key,
           onToggle: () => this.toggleCollapsedGroup(sec.key, collapsed),
           onRightClick: isPinnedSec ? () => openPinnedMenu() : null,
         });
-
-        const secHeadIdx = rows.length;
-        const headDropPos = isDropSec
-          ? (!dropAfterSec ? (i === 0 ? "top" : "top-offset") : (collapsed || sec.tabs.length === 0 ? "bottom" : null))
-          : null;
-        rows.push(wrapActivityItem(secHead, sec, { isDraggingSec, dropLinePos: headDropPos }));
+        pushRow(secHead, metrics.rowHeights[0]);
 
         if (collapsed) {
           if (sec.tabs.some((tb) => tb.id === snap.activeTabId)) {
             collapsedActiveHeadIdx = secHeadIdx;
           }
         } else {
-          if (vm.isActivitySpaceMode && !isPinnedSec && Array.isArray(sec.spaceGroups)) {
-            for (let gi = 0; gi < sec.spaceGroups.length; gi++) {
-              const group = sec.spaceGroups[gi];
-              if (group.tabs.some((tb) => tb.id === snap.activeTabId)) {
-                const groupOutside = Boolean(vm.outsideFilterTabId && group.tabs.some((tb) => tb.id === vm.outsideFilterTabId));
-                const groupFolded = group.isCard && !vm.searching && !groupOutside && effectiveCollapsedSet.has(group.key);
-                if (groupFolded) {
+          for (let ci = 0; ci < childSpecs.length; ci++) {
+            const spec = childSpecs[ci];
+            if (spec.kind === "space-group") {
+              if (spec.group.tabs.some((tb) => tb.id === snap.activeTabId)) {
+                if (spec.groupFolded) {
                   collapsedActiveHeadIdx = rows.length;
                 } else {
                   activeTabRowIdx = rows.length;
                   revealHeadIdx = secHeadIdx;
                 }
               }
-              const groupEl = group.isCard
-                ? renderActivitySpaceCard(this, t, g, group, effectiveCollapsedSet, vm, {
-                    secKey: sec.key,
-                    firstInSection: gi === 0,
-                  })
-                : this.renderTabRow(t, g, group.tabs[0], snap, state, vm, {
-                    groupKey: sec.key,
-                    showContext: true,
-                    draggable: false,
-                  });
-              const rowDropPos = isDropSec && dropAfterSec && gi === sec.spaceGroups.length - 1 ? "bottom" : null;
-              rows.push(wrapActivityItem(groupEl, sec, { isDraggingSec, dropLinePos: rowDropPos }));
+            } else if (spec.tab.id === snap.activeTabId) {
+              activeTabRowIdx = rows.length;
+              revealHeadIdx = secHeadIdx;
             }
-          } else {
-            for (let ti = 0; ti < sec.tabs.length; ti++) {
-              const tab = sec.tabs[ti];
-              if (tab.id === snap.activeTabId) {
-                activeTabRowIdx = rows.length;
-                revealHeadIdx = secHeadIdx;
-              }
-              const tabEl = this.renderTabRow(t, g, tab, snap, state, vm, {
-                groupKey: isPinnedSec ? "pinned" : sec.key,
-                showContext: true,
-                draggable: isPinnedSec,
-              });
-              const rowDropPos = isDropSec && dropAfterSec && ti === sec.tabs.length - 1 ? "bottom" : null;
-              rows.push(wrapActivityItem(tabEl, sec, { isDraggingSec, dropLinePos: rowDropPos }));
-            }
+            pushRow(renderActivityChild(entry, spec), spec.height);
           }
         }
       }
@@ -2011,21 +2067,32 @@ export class SidebarBody {
     const overlayScrollbar = this.renderOverlayScrollbar(g);
     const viewportTop = this.scrollViewportBounds?.top ?? this.bodyRootBounds?.top ?? 0;
     const spaceDragActive = Boolean(this.spaceDrag?.active && activeSpaceDragCard);
-    const liftedSpaceCard = spaceDragActive
-      ? renderSpaceDragCard({
-          t,
-          g,
-          sec: activeSpaceDragCard.sec,
-          vm,
-          collapsed: activeSpaceDragCard.collapsed,
-          showHostTag: activeSpaceDragCard.showHostTag,
-          topY: computeLiftedCardTop({
-            drag: this.spaceDrag,
-            viewportTop,
-          }),
-          sidebarWidth,
-        })
-      : null;
+    const liftedTopY = spaceDragActive
+      ? computeLiftedCardTop({ drag: this.spaceDrag, viewportTop })
+      : 0;
+    const liftedSpaceCard = !spaceDragActive
+      ? null
+      : activeSpaceDragCard.kind === "activity-section"
+        ? renderActivitySectionDragCard({
+            t,
+            g,
+            sec: activeSpaceDragCard.sec,
+            collapsed: activeSpaceDragCard.collapsed,
+            topY: liftedTopY,
+            visualHeight: activeSpaceDragCard.visualHeight,
+            sidebarWidth,
+            childElements: activeSpaceDragCard.childElements,
+          })
+        : renderSpaceDragCard({
+            t,
+            g,
+            sec: activeSpaceDragCard.sec,
+            vm,
+            collapsed: activeSpaceDragCard.collapsed,
+            showHostTag: activeSpaceDragCard.showHostTag,
+            topY: liftedTopY,
+            sidebarWidth,
+          });
 
     return v_flex()
       .id("ss-body-root")
@@ -2082,6 +2149,8 @@ export class SidebarBody {
                 this.hoveredRow = null;
                 this.hoveredSpace = null;
                 this.hoveredHost = null;
+                this.hoveredSection = null;
+                this.hoveredActivitySpace = null;
                 this.dragFocus.focus();
               }
               if (res.drag.active) {
@@ -2103,8 +2172,16 @@ export class SidebarBody {
         if (!finished.active) {
           const movedY = Math.abs((finished.currentPointerY ?? finished.startPointerY) - finished.startPointerY);
           if (!finished.searching && movedY < SPACE_DRAG_THRESHOLD_PT) {
-            this.toggleCollapsedGroup(`space:${finished.spaceId}`, finished.collapsed);
+            const collapseKey = finished.kind === "activity-section"
+              ? finished.sectionKey
+              : `space:${finished.spaceId}`;
+            this.toggleCollapsedGroup(collapseKey, finished.collapsed);
           }
+          cx.notify();
+          return;
+        }
+        if (finished.kind === "activity-section") {
+          updateState((s) => commitActivitySectionDragOrder(s, finished));
           cx.notify();
           return;
         }
@@ -2158,15 +2235,6 @@ export class SidebarBody {
               .on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))
               .on_mouse_up("left", (_e, cx) => {
                 if (this.spaceDrag) return;
-                if (this.drag?.kind === "activity-section" && this.dragOver?.kind === "activity-section" && this.drag.id !== this.dragOver.id) {
-                  const src = this.drag.id;
-                  const over = this.dragOver;
-                  this.drag = null;
-                  this.dragOver = null;
-                  updateState((s) => reorderActivitySections(s, src, over.id, over.after));
-                  cx.notify();
-                  return;
-                }
                 this.cancelDrag(cx);
               })
               .children(rows.map((row) => row.on_scroll_wheel((_e, cx) => this.handleSidebarScroll(cx))))

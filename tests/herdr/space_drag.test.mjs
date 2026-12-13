@@ -12,15 +12,18 @@ import {
   SPACE_DRAG_SHADOW_RADIUS,
   SPACE_DRAG_THRESHOLD_PT,
   buildLiveOrderedSections,
+  commitActivitySectionDragOrder,
   commitSpaceDragMoveIndex,
   computeLiftedCardTop,
   computeSectionSpans,
   computeSpaceDragAutoscroll,
   createSpaceDragSession,
+  measureActivitySectionMetrics,
   measureSpaceSectionMetrics,
   resolvePendingSpaceOrder,
   stepSpaceDrag,
 } from "../../herdr/mods/session-sidebar/lib/space_drag.js";
+import { normalizeState } from "../../herdr/mods/session-sidebar/lib/state.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BODY_PATH = path.resolve(__dirname, "../../herdr/mods/session-sidebar/ui/body.js");
@@ -410,5 +413,114 @@ test("ui/body.js removes space-header blue drop line and wires Rex lifted card, 
   assert.ok(cardSrc.includes("SPACE_DRAG_LIFT_OUTSET"));
   assert.ok(cardSrc.includes("SPACE_DRAG_CORNER_RADIUS"));
   assert.ok(cardSrc.includes(".cursor_grabbing()"));
+  assert.ok(cardSrc.includes("renderActivitySectionDragCard"));
+
+  // Activity section drag uses the same lifted card and removes legacy blue sectionDropLine
+  assert.equal(bodySrc.includes("sectionDropLine"), false, "legacy Activity blue drop line must be removed");
+  assert.equal(bodySrc.includes("wrapActivityItem"), false, "legacy Activity faded wrapper must be removed");
+  assert.ok(bodySrc.includes("renderActivitySectionDragCard("));
+  assert.ok(bodySrc.includes("commitActivitySectionDragOrder("));
 });
+
+test("Activity section drag supports variable heights (By Tab, callouts, By Space cards, collapsed) with zero oscillation", () => {
+  const mkActSec = (id, { collapsed = false, childHeights = [] } = {}) => ({
+    space: { id, machine: null, offline: false, name: id },
+    collapsed,
+    childHeights,
+    isActivitySection: true,
+  });
+
+  // Pinned (3 x 42pt), Idle (4 x 42pt), Done (collapsed), Working (2 Space cards: 118pt, 164pt + 1 callout row 84pt)
+  const sections = [
+    mkActSec("pinned", { childHeights: [42, 42, 42] }),
+    mkActSec("idle", { childHeights: [42, 42, 42, 42] }),
+    mkActSec("done", { collapsed: true, childHeights: [42, 42] }),
+    mkActSec("working", { childHeights: [118, 164, 84] }),
+  ];
+
+  // Exact metrics verify header mt(2) for first vs mt(10) for subsequent, plus mb(1) and 2pt gaps
+  const firstM = measureActivitySectionMetrics({ first: true, collapsed: false, childHeights: [42, 42] });
+  assert.equal(firstM.headTopMargin, 2);
+  assert.deepEqual(firstM.rowHeights, [27, 42, 42]);
+  assert.equal(firstM.listHeight, 27 + 2 + 42 + 2 + 42);
+  assert.equal(firstM.visualHeight, 24 + 2 + 42 + 2 + 42);
+
+  const collapsedM = measureActivitySectionMetrics({ first: false, collapsed: true, childHeights: [42, 42] });
+  assert.equal(collapsedM.headTopMargin, 10);
+  assert.deepEqual(collapsedM.rowHeights, [35]);
+  assert.equal(collapsedM.visualHeight, 24);
+
+  const spans = computeSectionSpans(sections);
+  const totalH = spans[spans.length - 1].maxY;
+
+  // Sweep every Activity section all the way down and back up: monotonic and zero hold oscillation
+  for (let startIdx = 0; startIdx < sections.length; startIdx++) {
+    const id = sections[startIdx].space.id;
+    let drag = createSpaceDragSession({
+      spaceId: id,
+      machine: null,
+      collapsed: sections[startIdx].collapsed,
+      startPointerY: 160,
+      startHeaderWindowY: 150,
+      startScrollY: 0,
+      sections,
+    });
+    assert.equal(drag.canDrag, true);
+
+    let prevIdx = startIdx;
+    for (let dy = 0; dy <= totalH + 40; dy += 4) {
+      drag = stepSpaceDrag(drag, { pointerY: 160 + dy, scrollY: 0, sections }).drag;
+      const curIdx = drag.liveOrder.indexOf(id);
+      assert.ok(curIdx >= prevIdx, `Activity downward sweep regressed for ${id} at dy=${dy}`);
+      const hold = stepSpaceDrag(drag, { pointerY: 160 + dy, scrollY: 0, sections });
+      assert.equal(hold.reordered, false, `Activity oscillation on hold for ${id} at dy=${dy}`);
+      prevIdx = curIdx;
+    }
+    assert.equal(drag.liveOrder.indexOf(id), sections.length - 1);
+
+    for (let dy = totalH + 40; dy >= -totalH - 40; dy -= 4) {
+      drag = stepSpaceDrag(drag, { pointerY: 160 + dy, scrollY: 0, sections }).drag;
+      const curIdx = drag.liveOrder.indexOf(id);
+      assert.ok(curIdx <= prevIdx, `Activity upward sweep regressed for ${id} at dy=${dy}`);
+      const hold = stepSpaceDrag(drag, { pointerY: 160 + dy, scrollY: 0, sections });
+      assert.equal(hold.reordered, false, `Activity upward oscillation on hold for ${id} at dy=${dy}`);
+      prevIdx = curIdx;
+    }
+    assert.equal(drag.liveOrder.indexOf(id), 0);
+  }
+});
+
+test("commitActivitySectionDragOrder updates state cleanly while preserving hidden empty sections", () => {
+  const baseState = normalizeState({
+    activitySectionOrder: ["pinned", "blocked", "failed", "idle", "done", "working"],
+  });
+
+  // Moving idle above pinned (blocked/failed are hidden) puts idle first
+  const movedTop = commitActivitySectionDragOrder(baseState, {
+    active: true,
+    spaceId: "idle",
+    originalOrder: ["pinned", "idle", "done", "working"],
+    liveOrder: ["idle", "pinned", "done", "working"],
+  });
+  assert.deepEqual(movedTop.activitySectionOrder, ["idle", "pinned", "blocked", "failed", "done", "working"]);
+
+  // Moving pinned after done preserves blocked/failed positions
+  const movedAfter = commitActivitySectionDragOrder(baseState, {
+    active: true,
+    spaceId: "pinned",
+    originalOrder: ["pinned", "idle", "done", "working"],
+    liveOrder: ["idle", "done", "pinned", "working"],
+  });
+  assert.deepEqual(movedAfter.activitySectionOrder, ["blocked", "failed", "idle", "done", "pinned", "working"]);
+
+  // No-op drag returns identical state reference
+  const unchanged = commitActivitySectionDragOrder(baseState, {
+    active: true,
+    spaceId: "idle",
+    originalOrder: ["pinned", "idle", "done", "working"],
+    liveOrder: ["pinned", "idle", "done", "working"],
+  });
+  assert.equal(unchanged, baseState);
+});
+
 

@@ -292,12 +292,14 @@ test("Group by None integrates Pinned, filters, offline search, navigation, clos
   assert.equal(stepVisibleTab(vmPinned.visibleNavEntries, "t-no-created", 1)?.id, "t-recent-state");
   assert.equal(stepVisibleTab(vmPinned.visibleNavEntries, "t-recent-state", -1)?.id, "t-no-created");
 
-  // ⌘W close fallback picks next flat neighbor, else previous, else pinned
+  // ⌘W close fallback stays in Space first (t-multi-pane -> sp-b sibling t-recent-state;
+  // t-no-created -> sp-a sibling t-newest-created), and falls back to flat timeline only on solo sp-c (t-last-viewed)
   assert.deepEqual(
     closeFallbackTabIds(vmPinned, "t-multi-pane").slice(0, 3),
-    ["t-last-viewed", "t-no-created", "t-newest-created"]
+    ["t-recent-state", "t-last-viewed", "t-no-created"]
   );
-  assert.equal(nextTabAfterClose(vmPinned, snap, "t-no-created")?.id, "t-last-viewed");
+  assert.equal(nextTabAfterClose(vmPinned, snap, "t-no-created")?.id, "t-newest-created");
+  assert.equal(nextTabAfterClose(vmPinned, { ...snap, activeTabId: "t-last-viewed" }, "t-last-viewed")?.id, "t-no-created");
 
   // activeTabRevealKeys returns ["sec:pinned"] for pinned and [] for unpinned flat tabs
   assert.deepEqual(activeTabRevealKeys(vmPinned, "t-recent-state"), ["sec:pinned"]);

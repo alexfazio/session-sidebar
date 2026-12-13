@@ -388,17 +388,16 @@ test("nextTabAfterClose selects next tab in same section, else previous in same 
   // Closing a background (non-active) tab does not steal focus
   assert.equal(nextTabAfterClose(actVm, makeSnap("C"), "D"), null);
 
-  // 2. Host view: respects same-space siblings first, then adjacent space in sidebar order
-  // Fixture visible layout: Pinned [t-dev], sp-cicd [t-cicd (active), t-shell], sp-remote [t-eval, t-fail]
+  // 2. Host view: stays in same Space strip order [t-cicd, t-dev (Pinned), t-shell] first, then adjacent sidebar space
   const { snap, state } = makeFixtureSnapshot({ activity: false });
   const hostVm = buildViewModel(snap, state, "");
-  // Closing t-cicd (first in sp-cicd) -> selects t-shell (next visible tab in sp-cicd)
-  assert.equal(nextTabAfterClose(hostVm, snap, "t-cicd")?.id, "t-shell");
-  // Closing t-shell (last in sp-cicd) -> stays in sp-cicd (t-cicd)
-  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-shell" }, "t-shell")?.id, "t-cicd");
-  // Closing t-dev (only tab in Pinned) -> selects next visible tab right below Pinned (t-cicd)
-  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-dev" }, "t-dev")?.id, "t-cicd");
-  // Closing t-fail (last tab overall) -> selects t-eval (previous in sp-remote)
+  // Closing t-cicd (idx 0 in sp-cicd) -> selects right strip neighbor t-dev (even though Pinned)
+  assert.equal(nextTabAfterClose(hostVm, snap, "t-cicd")?.id, "t-dev");
+  // Closing t-dev (idx 1 in sp-cicd, Pinned) -> selects right strip neighbor t-shell in sp-cicd
+  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-dev" }, "t-dev")?.id, "t-shell");
+  // Closing t-shell (last in sp-cicd) -> stays in sp-cicd via left strip neighbor t-dev
+  assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-shell" }, "t-shell")?.id, "t-dev");
+  // Closing t-fail (last in sp-remote) -> selects previous in sp-remote (t-eval)
   assert.equal(nextTabAfterClose(hostVm, { ...snap, activeTabId: "t-fail" }, "t-fail")?.id, "t-eval");
 });
 

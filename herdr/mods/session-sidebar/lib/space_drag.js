@@ -3,6 +3,7 @@
 // (SessionDragBackdropView, SessionHeaderView, SidebarView+SessionDrag, SessionDragLayout)
 // and live 2x Retina captures.
 
+import { reorderActivitySections } from "./state.js";
 import { computeSpaceMoveIndex } from "./view_model.js";
 
 export const SPACE_DRAG_THRESHOLD_PT = 4;       // Rex SessionHeaderView @0x10057dab4
@@ -20,6 +21,9 @@ export const SPACE_HEAD_H = 24;
 export const SPACE_TAB_ROW_H = 30;
 export const SPACE_EMPTY_NOTE_H = 22;
 export const SPACE_BOTTOM_MB = 3;
+export const ACTIVITY_HEAD_FIRST_MT = 2;
+export const ACTIVITY_HEAD_MT = 10;
+export const ACTIVITY_HEAD_MB = 1;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -68,6 +72,30 @@ export function measureSpaceSectionMetrics({ collapsed = false, tabCount = 0 } =
   };
 }
 
+export function measureActivitySectionMetrics({ first = false, collapsed = false, childHeights = [] } = {}) {
+  const headTopMargin = first ? ACTIVITY_HEAD_FIRST_MT : ACTIVITY_HEAD_MT;
+  const headListH = headTopMargin + SPACE_HEAD_H + ACTIVITY_HEAD_MB;
+  const heights = Array.isArray(childHeights) ? childHeights.map((h) => Math.max(0, h)) : [];
+  if (collapsed || heights.length === 0) {
+    return {
+      headTopMargin,
+      listHeight: headListH,
+      visualHeight: SPACE_HEAD_H,
+      rowHeights: [headListH],
+    };
+  }
+  let childrenTotal = 0;
+  for (const h of heights) {
+    childrenTotal += SPACE_LIST_GAP + h;
+  }
+  return {
+    headTopMargin,
+    listHeight: headListH + childrenTotal,
+    visualHeight: SPACE_HEAD_H + childrenTotal,
+    rowHeights: [headListH, ...heights],
+  };
+}
+
 export function computeSectionSpans(sections, collapsedKeys = null, listGap = SPACE_LIST_GAP) {
   const spans = [];
   let y = 0;
@@ -75,10 +103,15 @@ export function computeSectionSpans(sections, collapsedKeys = null, listGap = SP
     const sec = sections[i];
     const sp = sec.space;
     const collapsed = isSectionCollapsed(sec, collapsedKeys);
-    const metrics = measureSpaceSectionMetrics({ collapsed, tabCount: sec.tabs?.length ?? 0 });
+    const metrics = (sec.isActivitySection || Array.isArray(sec.childHeights))
+      ? measureActivitySectionMetrics({ first: i === 0, collapsed, childHeights: sec.childHeights ?? [] })
+      : {
+          headTopMargin: SPACE_HEAD_MT,
+          ...measureSpaceSectionMetrics({ collapsed, tabCount: sec.tabs?.length ?? 0 }),
+        };
     const minY = y;
     const maxY = y + metrics.listHeight;
-    const visualTop = minY + SPACE_HEAD_MT;
+    const visualTop = minY + metrics.headTopMargin;
     const visualBottom = visualTop + metrics.visualHeight;
     spans.push({
       id: sp.id,
@@ -322,6 +355,22 @@ export function commitSpaceDragMoveIndex(rawSpaces, drag) {
   }
   const prevNeighbor = drag.liveOrder[liveIdx - 1];
   return prevNeighbor ? computeSpaceMoveIndex(rawSpaces, drag.spaceId, prevNeighbor, true) : null;
+}
+
+// Commits a completed Activity section drag directly into state while keeping hidden/empty sections in place.
+export function commitActivitySectionDragOrder(state, drag) {
+  if (!state || !drag?.active || !Array.isArray(drag.liveOrder) || !Array.isArray(drag.originalOrder)) {
+    return state;
+  }
+  const origIdx = drag.originalOrder.indexOf(drag.spaceId);
+  const liveIdx = drag.liveOrder.indexOf(drag.spaceId);
+  if (origIdx < 0 || liveIdx < 0 || origIdx === liveIdx) return state;
+  if (liveIdx === 0) {
+    const nextNeighbor = drag.liveOrder[1];
+    return nextNeighbor ? reorderActivitySections(state, drag.spaceId, nextNeighbor, false) : state;
+  }
+  const prevNeighbor = drag.liveOrder[liveIdx - 1];
+  return prevNeighbor ? reorderActivitySections(state, drag.spaceId, prevNeighbor, true) : state;
 }
 
 // Determines edge-zone autoscroll step using GPUI ScrollHandle.scroll_to_item granularity.

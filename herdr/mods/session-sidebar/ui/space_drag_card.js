@@ -24,6 +24,7 @@ import {
   highlightedText,
   markFill,
   ownIcon,
+  sectionStatusDot,
   spaceMark,
   statusMark,
 } from "./icons.js";
@@ -320,6 +321,41 @@ function renderLiftedTabRow(t, g, tab, vm, rowWidth) {
     );
 }
 
+// Shared Rex lifted glass shell used by both Space drag cards and Activity section drag cards.
+export function renderLiftedGroupShell({
+  id,
+  g,
+  topY = 0,
+  visualHeight = SPACE_HEAD_H,
+  sidebarWidth = 303,
+  children = [],
+}) {
+  const outerInsetX = Math.max(0, SIDEBAR_GRID.outerX - SPACE_DRAG_LIFT_OUTSET);
+  const innerRowWidth = sidebarContentWidth(sidebarWidth);
+  const outerWidth = innerRowWidth + SPACE_DRAG_LIFT_OUTSET * 2;
+  const outerHeight = Math.max(SPACE_HEAD_H, visualHeight) + SPACE_DRAG_LIFT_OUTSET * 2;
+  const radius = liftedCardCornerRadius(outerHeight);
+
+  return div()
+    .id(id)
+    .absolute()
+    .top(Math.round(topY))
+    .left(outerInsetX)
+    .right(outerInsetX)
+    .h(outerHeight)
+    .cursor_grabbing()
+    .children(renderDragCardBackdrop(g, { width: outerWidth, height: outerHeight, radius }))
+    .child(
+      v_flex()
+        .relative()
+        .size_full()
+        .px(SPACE_DRAG_LIFT_OUTSET)
+        .py(SPACE_DRAG_LIFT_OUTSET)
+        .gap(SPACE_LIST_GAP)
+        .children(children)
+    );
+}
+
 // Renders the floating elevated group container card at `topY` inside ss-scroll-viewport.
 export function renderSpaceDragCard({
   t,
@@ -333,11 +369,7 @@ export function renderSpaceDragCard({
 }) {
   if (!sec?.space) return null;
   const metrics = measureSpaceSectionMetrics({ collapsed, tabCount: sec.tabs?.length ?? 0 });
-  const outerInsetX = Math.max(0, SIDEBAR_GRID.outerX - SPACE_DRAG_LIFT_OUTSET);
   const innerRowWidth = sidebarContentWidth(sidebarWidth);
-  const outerWidth = innerRowWidth + SPACE_DRAG_LIFT_OUTSET * 2;
-  const outerHeight = metrics.visualHeight + SPACE_DRAG_LIFT_OUTSET * 2;
-  const radius = liftedCardCornerRadius(outerHeight);
 
   const innerChildren = [renderLiftedHeader(t, g, sec, vm, collapsed, showHostTag)];
   if (!collapsed) {
@@ -359,22 +391,84 @@ export function renderSpaceDragCard({
     }
   }
 
-  return div()
-    .id(`sp-drag-card-${sec.space.id}`)
-    .absolute()
-    .top(Math.round(topY))
-    .left(outerInsetX)
-    .right(outerInsetX)
-    .h(outerHeight)
-    .cursor_grabbing()
-    .children(renderDragCardBackdrop(g, { width: outerWidth, height: outerHeight, radius }))
+  return renderLiftedGroupShell({
+    id: `sp-drag-card-${sec.space.id}`,
+    g,
+    topY,
+    visualHeight: metrics.visualHeight,
+    sidebarWidth,
+    children: innerChildren,
+  });
+}
+
+function renderLiftedActivityHeader(t, g, sec, collapsed) {
+  const isPinnedSec = sec.kind === "pinned";
+  const leadingMark = isPinnedSec
+    ? ownIcon("star-fill", 12.5).text_color(g.sectionText)
+    : sec.status
+      ? sectionStatusDot(t, sec.status)
+      : null;
+  const count = sec.displayCount ?? sec.tabs?.length ?? 0;
+
+  return h_flex()
+    .relative()
+    .h(SPACE_HEAD_H)
+    .pl(SIDEBAR_GRID.headerPadX)
+    .pr(SIDEBAR_GRID.headerPadX)
+    .gap(6)
+    .flex_none()
+    .items_center()
+    .rounded(7)
+    .text_size(11)
+    .when(Boolean(leadingMark), (h) =>
+      h.child(
+        h_flex()
+          .w(14)
+          .flex_none()
+          .items_center()
+          .justify_center()
+          .child(leadingMark)
+      )
+    )
+    .child(div().flex_initial().min_w(0).font_semibold().truncate().text_color(g.sectionText).child(sec.label))
+    .child(div().flex_none().text_size(10.5).font_medium().text_color(t.dim).opacity(0.82).child(String(count)))
+    .child(div().flex_1())
     .child(
-      v_flex()
-        .relative()
-        .size_full()
-        .px(SPACE_DRAG_LIFT_OUTSET)
-        .py(SPACE_DRAG_LIFT_OUTSET)
-        .gap(SPACE_LIST_GAP)
-        .children(innerChildren)
+      h_flex()
+        .w(18)
+        .h(22)
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .text_color(g.sectionText)
+        .opacity(0.9)
+        .child(ownIcon(collapsed ? "chevron-right" : "chevron-down", 16))
     );
+}
+
+// Renders a lifted Activity view section (Pinned, Needs you, Failed, Working, Done, Idle)
+// inside the exact same Rex frosted glass container shell as Space drag.
+export function renderActivitySectionDragCard({
+  t,
+  g,
+  sec,
+  collapsed = false,
+  topY = 0,
+  visualHeight = SPACE_HEAD_H,
+  sidebarWidth = 303,
+  childElements = [],
+}) {
+  if (!sec) return null;
+  const children = [renderLiftedActivityHeader(t, g, sec, collapsed)];
+  if (!collapsed && Array.isArray(childElements) && childElements.length > 0) {
+    children.push(...childElements);
+  }
+  return renderLiftedGroupShell({
+    id: `act-drag-card-${sec.id}`,
+    g,
+    topY,
+    visualHeight,
+    sidebarWidth,
+    children,
+  });
 }

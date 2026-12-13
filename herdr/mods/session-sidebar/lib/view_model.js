@@ -509,6 +509,16 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
         + spaceSections.reduce((n, s) => n + s.tabs.length, 0)
         + hostSections.reduce((n, h) => n + h.spaces.reduce((m, s) => m + s.tabs.length, 0), 0);
 
+  const spaceTabIdsBySpaceId = new Map(
+    (snapshot.spaces ?? []).map((sp) => [sp.id, [...(sp.tabIds ?? [])]])
+  );
+  const tabSpaceIdByTabId = new Map();
+  const liveTabIds = new Set();
+  for (const tab of snapshot.tabsById?.values() ?? []) {
+    if (tab.spaceId) tabSpaceIdByTabId.set(tab.id, tab.spaceId);
+    if (!tab.offline) liveTabIds.add(tab.id);
+  }
+
   return {
     mode,
     effectiveSortBy,
@@ -533,6 +543,9 @@ export function buildViewModel(snapshot, state, rawQuery = "") {
     attentionTabs,
     agentNavOrder,
     totalVisibleTabs,
+    spaceTabIdsBySpaceId,
+    tabSpaceIdByTabId,
+    liveTabIds,
   };
 }
 
@@ -593,55 +606,99 @@ export function stepActivityTab(entries, activeTabId, anchor, dir = 1) {
 }
 
 // Computes ordered fallback tab IDs to select when closing `tabId` while active:
-// 1) next in same visible section, 2) previous in same section, 3) next in visible sidebar, 4) previous in visible sidebar.
-export function closeFallbackTabIds(vm, tabId, anchor = null) {
+// 1) Same Space first in strip-adjacent order (right neighbor(s), then left neighbor(s)) — universal across all views/filters/pins,
+// 2) Only after all live same-Space siblings are exhausted: next/prev in active sidebar section (or Activity triage anchor),
+// 3) Remaining visible sidebar entries.
+export function closeFallbackTabIds(vm, tabId, anchor = null, snapshot = null, excludeIds = null) {
   if (!vm || !tabId) return [];
   const isActivity = vm.mode === "activity" || vm.mode === "status";
   const entries = isActivity
     ? (vm.activityNavEntries ?? vm.visibleNavEntries ?? [])
     : (vm.visibleNavEntries ?? []);
-  if (!entries.length) return [];
 
   const byId = new Map(entries.map((e) => [e.tab.id, e]));
   const current = byId.get(tabId) ?? null;
   const out = [];
   const seen = new Set([tabId]);
-  const push = (id) => {
-    if (!id || seen.has(id) || !byId.has(id)) return;
+  if (excludeIds) {
+    for (const id of excludeIds) {
+      if (id) seen.add(id);
+    }
+  }
+
+  const isLive = (id) => {
+    if (snapshot?.tabsById) {
+      const tb = snapshot.tabsById.get(id);
+      return Boolean(tb && !tb.offline);
+    }
+    if (vm.liveTabIds instanceof Set) {
+      return vm.liveTabIds.has(id);
+    }
+    const entry = byId.get(id);
+    return Boolean(entry && !entry.tab?.offline);
+  };
+
+  const pushSpaceSibling = (id) => {
+    if (!id || seen.has(id) || !isLive(id)) return;
     seen.add(id);
     out.push(id);
   };
 
+  const pushNav = (id) => {
+    if (!id || seen.has(id) || !byId.has(id) || !isLive(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+
+  // Phase 1: Stay in the closing tab's Space whenever any live sibling remains in `space.tabIds`.
+  const spaceId = snapshot?.tabsById?.get(tabId)?.spaceId
+    ?? vm.tabSpaceIdByTabId?.get(tabId)
+    ?? current?.tab?.spaceId
+    ?? null;
+  const spaceTabIds = spaceId
+    ? (snapshot?.spacesById?.get(spaceId)?.tabIds ?? vm.spaceTabIdsBySpaceId?.get(spaceId) ?? null)
+    : null;
+  if (Array.isArray(spaceTabIds) && spaceTabIds.length > 1) {
+    const sIdx = spaceTabIds.indexOf(tabId);
+    if (sIdx >= 0) {
+      for (let i = sIdx + 1; i < spaceTabIds.length; i++) pushSpaceSibling(spaceTabIds[i]);
+      for (let i = sIdx - 1; i >= 0; i--) pushSpaceSibling(spaceTabIds[i]);
+    }
+  }
+
+  if (!entries.length) return out;
+
+  // Phase 2: Cross-Space fallback (only reached when closing the last live tab in the Space).
   if (isActivity && anchor && anchor.tabId === tabId && (!current || current.sectionId !== anchor.sectionId)) {
-    for (const id of anchor.afterIds ?? []) push(id);
-    for (const id of anchor.beforeIds ?? []) push(id);
-    for (const e of entries) push(e.tab.id);
+    for (const id of anchor.afterIds ?? []) pushNav(id);
+    for (const id of anchor.beforeIds ?? []) pushNav(id);
+    for (const e of entries) pushNav(e.tab.id);
     return out;
   }
 
   const idx = entries.findIndex((e) => e.tab.id === tabId);
   if (idx < 0) {
-    for (const e of entries) push(e.tab.id);
+    for (const e of entries) pushNav(e.tab.id);
     return out;
   }
 
   const groupId = entries[idx].groupId ?? null;
   if (groupId) {
-    for (let i = idx + 1; i < entries.length && entries[i].groupId === groupId; i++) push(entries[i].tab.id);
-    for (let i = idx - 1; i >= 0 && entries[i].groupId === groupId; i--) push(entries[i].tab.id);
+    for (let i = idx + 1; i < entries.length && entries[i].groupId === groupId; i++) pushNav(entries[i].tab.id);
+    for (let i = idx - 1; i >= 0 && entries[i].groupId === groupId; i--) pushNav(entries[i].tab.id);
   }
   const secId = entries[idx].sectionId;
-  for (let i = idx + 1; i < entries.length && entries[i].sectionId === secId; i++) push(entries[i].tab.id);
-  for (let i = idx - 1; i >= 0 && entries[i].sectionId === secId; i--) push(entries[i].tab.id);
-  for (let i = idx + 1; i < entries.length; i++) push(entries[i].tab.id);
-  for (let i = idx - 1; i >= 0; i--) push(entries[i].tab.id);
+  for (let i = idx + 1; i < entries.length && entries[i].sectionId === secId; i++) pushNav(entries[i].tab.id);
+  for (let i = idx - 1; i >= 0 && entries[i].sectionId === secId; i--) pushNav(entries[i].tab.id);
+  for (let i = idx + 1; i < entries.length; i++) pushNav(entries[i].tab.id);
+  for (let i = idx - 1; i >= 0; i--) pushNav(entries[i].tab.id);
   return out;
 }
 
-export function nextTabAfterClose(vm, snapshot, closingTabId, anchor = null) {
+export function nextTabAfterClose(vm, snapshot, closingTabId, anchor = null, excludeIds = null) {
   if (!vm || !snapshot || !closingTabId) return null;
   if (snapshot.activeTabId !== closingTabId) return null;
-  const fallbackIds = closeFallbackTabIds(vm, closingTabId, anchor);
+  const fallbackIds = closeFallbackTabIds(vm, closingTabId, anchor, snapshot, excludeIds);
   for (const id of fallbackIds) {
     const tab = snapshot.tabsById.get(id);
     if (tab && !tab.offline) return tab;

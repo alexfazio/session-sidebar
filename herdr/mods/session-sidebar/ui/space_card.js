@@ -89,7 +89,8 @@ function renderCardInsetCallout(t, g, tab) {
 
 function renderCardRow(body, t, g, tab, group, secKey, vm) {
   const rowId = `act-sp-row-${group.spaceId}-${tab.id}`;
-  const isHovered = body.hoveredRow === rowId;
+  const dragActive = Boolean(body.spaceDrag?.active);
+  const isHovered = !dragActive && body.hoveredRow === rowId;
   const isPinned = vm.effectivePinnedIds.includes(tab.id);
   const showHoverActions = isHovered && !tab.offline;
   const lead = tab.leadPane ?? tab.panes[0] ?? null;
@@ -310,7 +311,7 @@ export function renderActivitySpaceCard(body, t, g, group, collapsedSet, vm, { s
   const holdsOutsideActive = Boolean(vm.outsideFilterTabId && tabs.some((tb) => tb.id === vm.outsideFilterTabId));
   const collapsed = !vm.searching && !holdsOutsideActive && collapsedSet.has(group.key);
   const headId = `act-sp-head-${sp.id}`;
-  const isHovered = body.hoveredActivitySpace === sp.id;
+  const isHovered = !body.spaceDrag?.active && body.hoveredActivitySpace === sp.id;
 
   const fill = markFill(t, sp.color);
   const emoji = EMOJI_RE.exec(sp.name ?? "")?.[0];
@@ -354,9 +355,10 @@ export function renderActivitySpaceCard(body, t, g, group, collapsedSet, vm, { s
     .rounded(7)
     .text_size(11.5)
     .when(sp.offline, (el) => el.opacity(0.54))
-    .cursor_pointer()
+    .when(!body.spaceDrag?.active, (el) => el.cursor_pointer())
     .tooltip(`Open ${sp.name} (${leadTab.title})`)
     .on_hover((over, cx) => {
+      if (body.spaceDrag?.active) return;
       if (over) body.hoveredActivitySpace = sp.id;
       else if (body.hoveredActivitySpace === sp.id) body.hoveredActivitySpace = null;
       cx.notify();
