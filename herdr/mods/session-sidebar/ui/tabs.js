@@ -7,6 +7,7 @@ import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import {
   checking,
   layout,
+  machines,
   openOverlay,
   panes,
   run,
@@ -24,6 +25,7 @@ import {
   resolveBrowserSplitPlan,
 } from "../lib/browser_split.js";
 import { cleanAgentTitle } from "../lib/model.js";
+import { createNewTabTracker, detectNewTabsToAppend } from "../lib/new_tab_order.js";
 import { resolveTabTrailingSlot } from "../lib/view_model.js";
 import { closeTabWithConfirm, collectSnapshot, openTabMenu, requestRevealActiveTab } from "./actions.js";
 import { glassPalette, ownIcon, statusColor } from "./icons.js";
@@ -98,6 +100,7 @@ export class SheetTabs {
     this.space = undefined;
     this.pending = null;
     this.sidebarMode = undefined;
+    this.newTabTracker = createNewTabTracker();
   }
 
   savePanel(spaceId, value) {
@@ -186,7 +189,13 @@ export class SheetTabs {
 
   render(t, cx) {
     const g = glassPalette(t);
-    const space = spaces().find((p) => p.active);
+    const allSpaces = spaces();
+    if (!checking()) {
+      const { next, moves } = detectNewTabsToAppend(this.newTabTracker, allSpaces, machines());
+      this.newTabTracker = next;
+      for (const m of moves) run("tab.move", m);
+    }
+    const space = allSpaces.find((p) => p.active);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex((tab) => tab.active);
     const selected = shown[active]?.id;
